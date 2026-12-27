@@ -4,5 +4,6 @@ dist/
 *.log
 .env
 .env.local
-# Keep copyrighted reference decks local-only for private living-room play
-decks/dreamscape/
+# Keep card deck images local-only for private living-room play
+decks/*/images/
+decks/*/manifest.json
