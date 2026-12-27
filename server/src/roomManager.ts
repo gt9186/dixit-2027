@@ -76,7 +76,8 @@ export class RoomManager {
     socketId: string,
     name: string,
     avatarId?: string,
-    existingPlayerId?: string
+    existingPlayerId?: string,
+    avatarImage?: string
   ): { room: Room; playerId: string; reconnected: boolean } {
     const room = this.getRoom(code);
     if (!room) {
@@ -88,6 +89,9 @@ export class RoomManager {
       const existing = room.state.players.find((p) => p.id === existingPlayerId);
       if (existing) {
         existing.connected = true;
+        if (avatarImage && avatarImage.startsWith('data:image/') && avatarImage.length < 180_000) {
+          existing.avatarImage = avatarImage;
+        }
         room.playerSockets.set(existing.id, socketId);
         return { room, playerId: existing.id, reconnected: true };
       }
@@ -100,12 +104,15 @@ export class RoomManager {
     );
     if (disconnectedMatch) {
       disconnectedMatch.connected = true;
+      if (avatarImage && avatarImage.startsWith('data:image/') && avatarImage.length < 180_000) {
+        disconnectedMatch.avatarImage = avatarImage;
+      }
       room.playerSockets.set(disconnectedMatch.id, socketId);
       return { room, playerId: disconnectedMatch.id, reconnected: true };
     }
 
     const playerId = crypto.randomUUID();
-    addPlayer(room.state, playerId, name, avatarId);
+    addPlayer(room.state, playerId, name, avatarId, avatarImage);
     room.playerSockets.set(playerId, socketId);
     return { room, playerId, reconnected: false };
   }

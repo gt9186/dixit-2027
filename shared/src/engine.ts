@@ -85,7 +85,8 @@ export function addPlayer(
   state: InternalGameState,
   id: string,
   name: string,
-  avatarId?: string
+  avatarId?: string,
+  avatarImage?: string
 ): Player {
   if (state.phase !== 'LOBBY') {
     throw new Error('Cannot join after the game has started.');
@@ -103,10 +104,16 @@ export function addPlayer(
     AVATARS.find((a) => !usedAvatars.has(a.id)) ??
     AVATARS[state.players.length % AVATARS.length];
 
+  const safeImage =
+    avatarImage && avatarImage.startsWith('data:image/') && avatarImage.length < 180_000
+      ? avatarImage
+      : undefined;
+
   const player: Player = {
     id,
     name: trimmed,
     avatarId: chosenAvatar.id,
+    avatarImage: safeImage,
     color: chosenAvatar.color,
     score: 0,
     connected: true,

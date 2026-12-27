@@ -53,6 +53,8 @@ export interface Player {
   id: string;
   name: string;
   avatarId: string;
+  /** Optional compressed circular selfie data URL (data:image/jpeg;base64,...) */
+  avatarImage?: string;
   color: string;
   score: number;
   connected: boolean;

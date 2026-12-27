@@ -61,6 +61,11 @@ class FestiveSoundEngine {
     notes.forEach((n, i) => this.playTone(n, 0.5, i * 0.09, 'sine', 0.12));
   }
 
+  playHop(stepIndex = 0) {
+    const pitch = 440 + Math.min(stepIndex, 10) * 42;
+    this.playTone(pitch, 0.14, 0, 'triangle', 0.11);
+  }
+
   playVictory() {
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
     notes.forEach((n, i) => this.playTone(n, 0.8, i * 0.11, 'triangle', 0.14));

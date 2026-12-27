@@ -162,7 +162,13 @@ io.on('connection', (socket) => {
   socket.on(
     'player:join',
     (
-      payload: { roomCode: string; name: string; avatarId?: string; playerId?: string },
+      payload: {
+        roomCode: string;
+        name: string;
+        avatarId?: string;
+        avatarImage?: string;
+        playerId?: string;
+      },
       callback?: (res: {
         ok: boolean;
         playerId?: string;
@@ -178,7 +184,8 @@ io.on('connection', (socket) => {
           socket.id,
           payload.name,
           payload.avatarId,
-          payload.playerId
+          payload.playerId,
+          payload.avatarImage
         );
         socket.join(`room:${room.code}`);
         const publicState = roomManager.getPublicState(room);
