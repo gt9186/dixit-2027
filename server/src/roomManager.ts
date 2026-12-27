@@ -142,6 +142,17 @@ export class RoomManager {
     return null;
   }
 
+  updatePlayerAvatar(code: string, playerId: string, avatarImage: string): Room {
+    const room = this.getRoom(code);
+    if (!room) throw new Error('Room not found.');
+    const player = room.state.players.find((p) => p.id === playerId);
+    if (!player) throw new Error('Player not found.');
+    if (avatarImage && avatarImage.startsWith('data:image/') && avatarImage.length < 250_000) {
+      player.avatarImage = avatarImage;
+    }
+    return room;
+  }
+
   kickPlayer(code: string, playerId: string): Room {
     const room = this.getRoom(code);
     if (!room) throw new Error('Room not found.');

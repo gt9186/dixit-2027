@@ -235,6 +235,26 @@ io.on('connection', (socket) => {
   );
 
   socket.on(
+    'player:updateAvatar',
+    (
+      payload: { roomCode: string; playerId: string; avatarImage: string },
+      callback?: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      try {
+        const room = roomManager.updatePlayerAvatar(
+          payload.roomCode,
+          payload.playerId,
+          payload.avatarImage
+        );
+        broadcastRoom(room);
+        callback?.({ ok: true });
+      } catch (err) {
+        callback?.({ ok: false, error: (err as Error).message });
+      }
+    }
+  );
+
+  socket.on(
     'player:submitClue',
     (
       payload: { roomCode: string; playerId: string; cardId: string; clue?: string; spokenAloud?: boolean },

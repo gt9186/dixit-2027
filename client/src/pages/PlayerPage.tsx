@@ -219,10 +219,31 @@ export const PlayerPage: React.FC = () => {
     try {
       const compressed = await compressSelfie(file);
       setSelfieUrl(compressed);
+      // If already joined in a room, immediately push the new selfie to the TV!
+      if (playerId && game) {
+        getSocket().emit('player:updateAvatar', {
+          roomCode: game.roomCode,
+          playerId,
+          avatarImage: compressed,
+        });
+        try {
+          const raw = localStorage.getItem(SESSION_KEY);
+          if (raw) {
+            const saved = JSON.parse(raw) as SavedSession;
+            localStorage.setItem(
+              SESSION_KEY,
+              JSON.stringify({ ...saved, avatarImage: compressed })
+            );
+          }
+        } catch {
+          // ignore
+        }
+      }
     } catch {
       setError('Could not read that photo—please try again.');
     } finally {
       setProcessingSelfie(false);
+      e.target.value = '';
     }
   };
 
@@ -379,8 +400,12 @@ export const PlayerPage: React.FC = () => {
           </div>
 
           <form onSubmit={handleJoin} className="space-y-5">
-            {/* Step 1: Take a Selfie */}
-            <div className="flex flex-col items-center text-center">
+            {/* Step 1: Take a Selfie (Front & Center!) */}
+            <div className="rounded-3xl p-4 bg-[#FFF7E6] border-2 border-[#F5A623]/50 flex flex-col items-center text-center gap-3">
+              <div className="text-sm font-extrabold uppercase tracking-wider text-[#E87A24]">
+                Step 1 · Snap Your Character Selfie
+              </div>
+
               <input
                 ref={fileInputRef}
                 type="file"
@@ -389,36 +414,69 @@ export const PlayerPage: React.FC = () => {
                 onChange={handleSelfieChange}
                 className="hidden"
               />
+
+              {/* Live preview of circular selfie head + cute cartoon body */}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="relative group w-32 h-32 rounded-full border-4 border-[#F5A623] bg-[#FFF4E0] shadow-lg overflow-hidden flex flex-col items-center justify-center cursor-pointer transition-transform active:scale-95"
+                className="flex flex-col items-center cursor-pointer transition-transform active:scale-95"
               >
-                {selfieUrl ? (
-                  <>
+                <div className="relative z-10 w-28 h-28 rounded-full border-4 border-[#F5A623] bg-white shadow-lg overflow-hidden flex items-center justify-center">
+                  {selfieUrl ? (
                     <img
                       src={selfieUrl}
                       alt="Your selfie"
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-x-0 bottom-0 py-1.5 bg-[#2B2142]/75 text-white text-xs font-bold flex items-center justify-center gap-1">
-                      <RefreshCw className="w-3 h-3" />
-                      Retake
-                    </div>
+                  ) : (
+                    <Camera className="w-11 h-11 text-[#E87A24]" />
+                  )}
+                </div>
+                <svg viewBox="0 0 64 36" className="w-16 h-9 -mt-2" aria-hidden="true">
+                  <path
+                    d="M16 10 Q6 14 8 22"
+                    fill="none"
+                    stroke="#FF6B8B"
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M48 10 Q58 14 56 22"
+                    fill="none"
+                    stroke="#FF6B8B"
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M18 5 C24 2 40 2 46 5 L50 28 C50 32 42 34 32 34 C22 34 14 32 14 28 Z"
+                    fill="#FF6B8B"
+                    stroke="#FFFFFF"
+                    strokeWidth="2.5"
+                  />
+                </svg>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full py-3 px-4 rounded-2xl font-extrabold text-base bg-[#FF6B8B] hover:bg-[#f25578] text-white shadow-md flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-98"
+              >
+                {selfieUrl ? (
+                  <>
+                    <RefreshCw className="w-5 h-5" />
+                    Retake Selfie
                   </>
                 ) : (
-                  <div className="flex flex-col items-center gap-1.5 text-[#C86B11]">
-                    <Camera className="w-9 h-9" />
-                    <span className="text-sm font-extrabold">
-                      {processingSelfie ? 'Saving...' : 'Take Selfie'}
-                    </span>
-                  </div>
+                  <>
+                    <Camera className="w-5 h-5" />
+                    {processingSelfie ? 'Processing Photo...' : 'Take a Selfie 📸'}
+                  </>
                 )}
               </button>
-              <p className="mt-2.5 text-sm font-semibold text-[#6B5B8A]">
+              <p className="text-xs font-semibold text-[#6B5B8A]">
                 {selfieUrl
-                  ? 'Awesome! Your face will hop along the TV map 🎉'
-                  : 'Snap a quick selfie for your character (or we’ll draw one!)'}
+                  ? 'Looking awesome! Your face will hop along the TV map!'
+                  : 'Optional — if skipped, we’ll draw a cute cartoon face for you'}
               </p>
             </div>
 
@@ -538,13 +596,31 @@ export const PlayerPage: React.FC = () => {
 
         {/* LOBBY WAITING */}
         {game.phase === 'LOBBY' && me && (
-          <div className="flex-1 flex flex-col items-center justify-center text-center py-10 gap-5">
+          <div className="flex-1 flex flex-col items-center justify-center text-center py-8 gap-5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              capture="user"
+              onChange={handleSelfieChange}
+              className="hidden"
+            />
             <motion.div
               animate={{ y: [0, -8, 0] }}
               transition={{ repeat: Infinity, duration: 2.4, ease: 'easeInOut' }}
             >
               <PlayerAvatar player={me} size="2xl" className="border-4 shadow-xl" />
             </motion.div>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="px-6 py-3 rounded-2xl font-extrabold text-base bg-[#FF6B8B] hover:bg-[#f25578] text-white shadow-md flex items-center gap-2 cursor-pointer active:scale-95"
+            >
+              <Camera className="w-5 h-5" />
+              {me.avatarImage ? 'Retake Selfie 📸' : 'Take Your Selfie 📸'}
+            </button>
+
             <div>
               <h2 className="font-[family-name:var(--font-display)] text-3xl font-bold gold-text">
                 You&apos;re Ready, {me.name}!
