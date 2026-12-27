@@ -52,7 +52,7 @@ app.get('/api/info', (req, res) => {
 if (IS_PROD) {
   app.use(express.static(CLIENT_DIST_DIR));
   app.get('/{*splat}', (_req, res) => {
-    res.sendFile(path.join(CLIENT_DIST_DIR, 'index.html'));
+    res.sendFile('index.html', { root: CLIENT_DIST_DIR });
   });
 }
 
