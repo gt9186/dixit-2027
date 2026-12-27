@@ -106,6 +106,10 @@ export interface PublicGameState {
   settings: GameSettings;
   players: Player[];
   storytellerId: string | null;
+  /** Next round's storyteller during REVEAL_SCORING (can pick a card to auto-start next round) */
+  nextStorytellerId: string | null;
+  /** True during REVEAL_SCORING when someone has reached targetScore and podium is about to appear */
+  gameEndingSoon: boolean;
   clue: string;
   spokenAloud: boolean;
   /** Number of cards remaining in draw pile */
@@ -130,6 +134,8 @@ export interface PlayerPrivateState {
   hand: Card[];
   /** Card IDs this player has already submitted this round */
   submittedCardIds: string[];
+  /** Full Card objects this player submitted this round (for Storyteller display) */
+  submittedCards: Card[];
   /** Slot indices this player has voted for this round */
   votedSlotIndices: number[];
   /** Slot indices belonging to this player on the table (cannot vote for these) */

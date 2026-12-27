@@ -6,6 +6,7 @@ import {
   getStoryteller,
   startGame,
   submitDecoyCard,
+  submitDecoyCards,
   submitStorytellerClue,
   submitVote,
 } from './engine.js';
@@ -158,5 +159,32 @@ describe('Dixit 2027 Game Engine', () => {
     expect(res).toBe('GAME_OVER');
     expect(state.phase).toBe('GAME_OVER');
     expect(state.winnerIds).toEqual(['p3']); // p3 has 4 pts (3 + 1 decoy)
+  });
+
+  it('auto-starts next round when next Storyteller locks in a card during REVEAL_SCORING and supports atomic 2-card decoy submit', () => {
+    const state = createInitialGameState('AUTO', ['test']);
+    addPlayer(state, 'p1', 'Alice');
+    addPlayer(state, 'p2', 'Bob');
+    addPlayer(state, 'p3', 'Carol');
+
+    startGame(state, makeDeck(60), zeroRng);
+    submitStorytellerClue(state, 'p1', state.hands['p1'][0].id);
+    expect(submitDecoyCards(state, 'p2', [state.hands['p2'][0].id, state.hands['p2'][1].id], zeroRng)).toBe(false);
+    expect(submitDecoyCards(state, 'p3', [state.hands['p3'][0].id, state.hands['p3'][1].id], zeroRng)).toBe(true);
+    expect(state.phase).toBe('VOTING');
+
+    const stSlot = state.submissions.find((s) => s.ownerId === 'p1')!.slotIndex;
+    const bobSlot = state.submissions.find((s) => s.ownerId === 'p2')!.slotIndex;
+    submitVote(state, 'p2', [stSlot]);
+    submitVote(state, 'p3', [bobSlot]);
+    expect(state.phase).toBe('REVEAL_SCORING');
+    // Hands should already be refilled to 7 so next Storyteller (p2) can immediately pick a card!
+    expect(state.hands['p2']).toHaveLength(7);
+
+    // Next Storyteller (p2) locks in a card directly during REVEAL_SCORING -> auto-starts Round 2!
+    submitStorytellerClue(state, 'p2', state.hands['p2'][0].id);
+    expect(state.roundNumber).toBe(2);
+    expect(state.phase).toBe('DECOY_SUBMISSION');
+    expect(getStoryteller(state)?.id).toBe('p2');
   });
 });

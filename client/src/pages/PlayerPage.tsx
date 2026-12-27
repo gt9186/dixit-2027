@@ -33,7 +33,7 @@ interface SavedSession {
 }
 
 /**
- * Center-crops and compresses a mobile camera photo into a crisp 180x180 JPEG data URL (~10 KB).
+ * Center-crops and compresses a mobile camera photo into a crisp 220x220 JPEG data URL (~14 KB).
  */
 async function compressSelfie(file: File): Promise<string> {
   const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -50,7 +50,7 @@ async function compressSelfie(file: File): Promise<string> {
     el.src = dataUrl;
   });
 
-  const size = 180;
+  const size = 220;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -61,7 +61,7 @@ async function compressSelfie(file: File): Promise<string> {
   const sx = (img.width - side) / 2;
   const sy = (img.height - side) / 2;
   ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-  return canvas.toDataURL('image/jpeg', 0.8);
+  return canvas.toDataURL('image/jpeg', 0.84);
 }
 
 export const PlayerPage: React.FC = () => {
@@ -77,10 +77,8 @@ export const PlayerPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
 
-  // Interactive selections
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
-  const [clueText, setClueText] = useState('');
-  const [spokenAloud, setSpokenAloud] = useState(false);
+  // Interactive selections (supports 1 or 2 cards for 3-player decoy mode)
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [selectedVoteSlots, setSelectedVoteSlots] = useState<number[]>([]);
   const [zoomContext, setZoomContext] = useState<{
     card: Card;
@@ -184,12 +182,9 @@ export const PlayerPage: React.FC = () => {
     if (
       game &&
       playerId &&
-      (game.phase === 'STORYTELLER_CLUE' ||
-        game.phase === 'DECOY_SUBMISSION' ||
-        game.phase === 'VOTING') &&
-      (!priv ||
-        (priv.hand.length === 0 &&
-          (game.phase === 'STORYTELLER_CLUE' || game.phase === 'DECOY_SUBMISSION')))
+      game.phase !== 'LOBBY' &&
+      game.phase !== 'GAME_OVER' &&
+      (!priv || (priv.hand.length === 0 && game.phase !== 'VOTING'))
     ) {
       getSocket().emit(
         'player:sync',
@@ -210,9 +205,7 @@ export const PlayerPage: React.FC = () => {
 
   // Reset per-phase local UI selections cleanly
   useEffect(() => {
-    setSelectedCardId(null);
-    setClueText('');
-    setSpokenAloud(false);
+    setSelectedCardIds([]);
     setSelectedVoteSlots([]);
     setZoomContext(null);
     setError(null);
@@ -281,45 +274,57 @@ export const PlayerPage: React.FC = () => {
     );
   };
 
-  const handleSubmitClue = () => {
-    if (!game || !playerId || !selectedCardId) return;
+  const toggleHandCard = (cardId: string, maxPick: number) => {
+    setSelectedCardIds((prev) => {
+      if (prev.includes(cardId)) {
+        return prev.filter((id) => id !== cardId);
+      }
+      if (maxPick === 1) return [cardId];
+      if (prev.length >= maxPick) return [...prev.slice(1), cardId];
+      return [...prev, cardId];
+    });
+  };
+
+  const handleStorytellerLockCard = () => {
+    if (!game || !playerId || selectedCardIds.length !== 1) return;
     setError(null);
     getSocket().emit(
       'player:submitClue',
       {
         roomCode: game.roomCode,
         playerId,
-        cardId: selectedCardId,
-        clue: clueText,
-        spokenAloud,
+        cardId: selectedCardIds[0],
+        clue: '',
+        spokenAloud: true,
       },
       (res: { ok: boolean; error?: string }) => {
         if (res?.ok) {
           sound.playCardSubmit();
-          setSelectedCardId(null);
+          setSelectedCardIds([]);
         } else {
-          setError(res?.error || 'Could not submit clue.');
+          setError(res?.error || 'Could not lock in card.');
         }
       }
     );
   };
 
-  const handleSubmitDecoy = () => {
-    if (!game || !playerId || !selectedCardId) return;
+  const handleSubmitDecoys = () => {
+    if (!game || !playerId) return;
+    if (selectedCardIds.length !== game.decoysRequiredPerPlayer) return;
     setError(null);
     getSocket().emit(
       'player:submitDecoy',
       {
         roomCode: game.roomCode,
         playerId,
-        cardId: selectedCardId,
+        cardIds: selectedCardIds,
       },
       (res: { ok: boolean; error?: string }) => {
         if (res?.ok) {
           sound.playCardSubmit();
-          setSelectedCardId(null);
+          setSelectedCardIds([]);
         } else {
-          setError(res?.error || 'Could not submit decoy card.');
+          setError(res?.error || 'Could not submit card(s).');
         }
       }
     );
@@ -387,7 +392,7 @@ export const PlayerPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="relative group w-28 h-28 rounded-full border-4 border-[#F5A623] bg-[#FFF4E0] shadow-lg overflow-hidden flex flex-col items-center justify-center cursor-pointer transition-transform active:scale-95"
+                className="relative group w-32 h-32 rounded-full border-4 border-[#F5A623] bg-[#FFF4E0] shadow-lg overflow-hidden flex flex-col items-center justify-center cursor-pointer transition-transform active:scale-95"
               >
                 {selfieUrl ? (
                   <>
@@ -396,24 +401,24 @@ export const PlayerPage: React.FC = () => {
                       alt="Your selfie"
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-x-0 bottom-0 py-1 bg-[#2B2142]/70 text-white text-[10px] font-bold flex items-center justify-center gap-1">
+                    <div className="absolute inset-x-0 bottom-0 py-1.5 bg-[#2B2142]/75 text-white text-xs font-bold flex items-center justify-center gap-1">
                       <RefreshCw className="w-3 h-3" />
                       Retake
                     </div>
                   </>
                 ) : (
-                  <div className="flex flex-col items-center gap-1 text-[#C86B11]">
-                    <Camera className="w-8 h-8" />
-                    <span className="text-xs font-extrabold">
+                  <div className="flex flex-col items-center gap-1.5 text-[#C86B11]">
+                    <Camera className="w-9 h-9" />
+                    <span className="text-sm font-extrabold">
                       {processingSelfie ? 'Saving...' : 'Take Selfie'}
                     </span>
                   </div>
                 )}
               </button>
-              <p className="mt-2 text-xs font-semibold text-[#6B5B8A]">
+              <p className="mt-2.5 text-sm font-semibold text-[#6B5B8A]">
                 {selfieUrl
-                  ? 'Looking great! Your face will hop along the board 🎉'
-                  : 'Snap a quick selfie for your game character!'}
+                  ? 'Awesome! Your face will hop along the TV map 🎉'
+                  : 'Snap a quick selfie for your character (or we’ll draw one!)'}
               </p>
             </div>
 
@@ -433,7 +438,7 @@ export const PlayerPage: React.FC = () => {
               />
             </div>
 
-            {/* Room Code (editable if not from QR, clean pill if prefilled) */}
+            {/* Room Code */}
             <div>
               <label className="block text-xs font-extrabold uppercase tracking-widest text-[#6B5B8A] mb-1.5">
                 Room Code
@@ -469,19 +474,36 @@ export const PlayerPage: React.FC = () => {
 
   const me = game.players.find((p) => p.id === playerId);
   const isStoryteller = game.storytellerId === playerId;
+  const isNextStoryteller =
+    game.phase === 'REVEAL_SCORING' &&
+    !game.gameEndingSoon &&
+    game.nextStorytellerId === playerId;
   const storyteller = game.players.find((p) => p.id === game.storytellerId);
+  const nextStoryteller = game.players.find((p) => p.id === game.nextStorytellerId);
   const myHand = priv?.hand ?? [];
+  const mySubmittedCard = priv?.submittedCards?.[0] ?? null;
   const submittedCount = priv?.submittedCardIds.length ?? 0;
   const hasSubmittedDecoys = submittedCount >= game.decoysRequiredPerPlayer;
   const hasVoted = (priv?.votedSlotIndices.length ?? 0) > 0;
   const myDelta = game.lastRoundSummary?.deltas[playerId];
 
-  const canSelectFromHand =
-    (game.phase === 'STORYTELLER_CLUE' && isStoryteller) ||
-    (game.phase === 'DECOY_SUBMISSION' && !isStoryteller && !hasSubmittedDecoys);
-
-  const showStickyDecoyBar =
+  const isPickingAsStoryteller =
+    (game.phase === 'STORYTELLER_CLUE' && isStoryteller) || isNextStoryteller;
+  const isPickingDecoys =
     game.phase === 'DECOY_SUBMISSION' && !isStoryteller && !hasSubmittedDecoys;
+
+  const canSelectFromHand = isPickingAsStoryteller || isPickingDecoys;
+  const maxHandSelect = isPickingDecoys ? game.decoysRequiredPerPlayer : 1;
+
+  // Show hand grid during Clue, Decoy (for non-storytellers), AND Reveal (for next Storyteller!)
+  const showHandGrid =
+    myHand.length > 0 &&
+    (game.phase === 'STORYTELLER_CLUE' ||
+      (game.phase === 'DECOY_SUBMISSION' && !isStoryteller) ||
+      isNextStoryteller);
+
+  const showStickyStorytellerBar = isPickingAsStoryteller && selectedCardIds.length === 1;
+  const showStickyDecoyBar = isPickingDecoys;
   const showStickyVoteBar = game.phase === 'VOTING' && !isStoryteller && !hasVoted;
 
   return (
@@ -489,8 +511,8 @@ export const PlayerPage: React.FC = () => {
       <SparkleBackdrop />
 
       {/* Mobile Top Bar */}
-      <header className="relative z-20 sticky top-0 px-4 py-3 bg-white/90 backdrop-blur-md border-b-2 border-[#F5A623]/25 flex items-center justify-between shadow-xs">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="relative z-20 sticky top-0 px-4 py-3 bg-white/92 backdrop-blur-md border-b-2 border-[#F5A623]/25 flex items-center justify-between shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
           {me && <PlayerAvatar player={me} size="sm" />}
           <div className="min-w-0">
             <div className="font-extrabold text-base truncate text-[#2B2142]">{me?.name}</div>
@@ -521,15 +543,15 @@ export const PlayerPage: React.FC = () => {
               animate={{ y: [0, -8, 0] }}
               transition={{ repeat: Infinity, duration: 2.4, ease: 'easeInOut' }}
             >
-              <PlayerAvatar player={me} size="xl" className="border-4 shadow-xl" />
+              <PlayerAvatar player={me} size="2xl" className="border-4 shadow-xl" />
             </motion.div>
             <div>
               <h2 className="font-[family-name:var(--font-display)] text-3xl font-bold gold-text">
                 You&apos;re Ready, {me.name}!
               </h2>
               <p className="mt-2 text-base text-[#5D4E7A] max-w-xs mx-auto leading-relaxed">
-                Look up at the living room TV. Your secret cards will pop up here as soon as the
-                host starts the game!
+                Look up at the living room TV. Your secret cards will appear here when the game
+                starts!
               </p>
             </div>
             <div className="px-5 py-2.5 rounded-full bg-white border-2 border-[#E7D8C0] text-sm font-bold text-[#5D4E7A] shadow-xs">
@@ -539,72 +561,30 @@ export const PlayerPage: React.FC = () => {
           </div>
         )}
 
-        {/* STORYTELLER CLUE PHASE */}
+        {/* STORYTELLER CLUE PHASE (Round 1) */}
         {game.phase === 'STORYTELLER_CLUE' && (
           <>
             {isStoryteller ? (
-              <div className="space-y-4">
-                <div className="glass-panel rounded-3xl p-4 border-[#F5A623]/60 bg-[#FFFDF7]">
-                  <div className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[#E87A24]">
-                    <Crown className="w-5 h-5 fill-[#FFD54F]" />
-                    You are the Storyteller!
-                  </div>
-                  <p className="mt-1 text-sm text-[#4A3D66] font-medium">
-                    1. Tap a card below · 2. Type your clue (or speak aloud) · 3. Lock it in!
-                  </p>
+              <div className="rounded-3xl p-5 bg-gradient-to-br from-[#FFF3D1] to-[#FFE4B5] border-[3px] border-[#F5A623] shadow-md text-center">
+                <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-[#F58F29] text-white text-sm font-extrabold uppercase tracking-wider shadow-xs">
+                  <Crown className="w-5 h-5 fill-current" />
+                  You Are The Storyteller!
                 </div>
-
-                {/* Clue Input Controls */}
-                <div className="glass-panel rounded-3xl p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold uppercase tracking-widest text-[#6B5B8A]">
-                      Your Clue
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSpokenAloud(!spokenAloud)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 border-2 cursor-pointer transition-colors ${
-                        spokenAloud
-                          ? 'bg-[#FF6B8B] border-[#FF6B8B] text-white'
-                          : 'bg-[#FFF8EC] border-[#E7D8C0] text-[#5D4E7A]'
-                      }`}
-                    >
-                      <Mic className="w-3.5 h-3.5" />
-                      {spokenAloud ? 'Speaking Aloud ✓' : 'Speak Aloud Instead'}
-                    </button>
-                  </div>
-
-                  {!spokenAloud && (
-                    <input
-                      type="text"
-                      maxLength={100}
-                      value={clueText}
-                      onChange={(e) => setClueText(e.target.value)}
-                      placeholder="A word, phrase, lyric, or movie..."
-                      className="w-full px-4 py-3.5 rounded-2xl bg-[#FFFBF2] border-2 border-[#E7D8C0] text-base font-semibold text-[#2B2142] placeholder:text-[#B6A7C9] focus:outline-none focus:border-[#F5A623]"
-                    />
-                  )}
-
-                  <button
-                    onClick={handleSubmitClue}
-                    disabled={!selectedCardId || (!spokenAloud && !clueText.trim())}
-                    className="w-full py-4 rounded-2xl font-extrabold text-base gold-button disabled:opacity-40 flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Send className="w-5 h-5" />
-                    {selectedCardId ? 'Lock In Card & Clue' : 'Tap a Card Below First'}
-                  </button>
-                </div>
+                <p className="mt-2.5 text-base font-bold text-[#2B2142]">
+                  Tap a card below and hit <strong>Lock In Card</strong>, then say your clue aloud!
+                </p>
               </div>
             ) : (
               <div className="glass-panel rounded-3xl p-5 text-center">
-                <div className="text-xs font-extrabold uppercase tracking-widest text-[#E87A24]">
-                  Storyteller Thinking
+                <div className="inline-flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[#E87A24]">
+                  <Mic className="w-4 h-4" />
+                  Listen to {storyteller?.name}!
                 </div>
-                <p className="mt-1.5 text-lg font-bold text-[#2B2142]">
-                  {storyteller?.name} is picking a card &amp; clue...
+                <p className="mt-1.5 text-base font-bold text-[#2B2142]">
+                  {storyteller?.name} is picking a secret card...
                 </p>
-                <p className="mt-1 text-sm text-[#6B5B8A]">
-                  Browse your cards below while you wait (tap 🔍 to zoom in!).
+                <p className="mt-1 text-xs font-medium text-[#6B5B8A]">
+                  Browse your hand below while you wait (tap 🔍 to zoom).
                 </p>
               </div>
             )}
@@ -614,42 +594,63 @@ export const PlayerPage: React.FC = () => {
         {/* DECOY SUBMISSION PHASE */}
         {game.phase === 'DECOY_SUBMISSION' && (
           <div className="space-y-4">
-            <div className="glass-panel rounded-3xl p-4 text-center border-[#F5A623]/60">
-              <div className="text-xs font-extrabold uppercase tracking-widest text-[#E87A24]">
-                {storyteller?.name}&apos;s Clue
-              </div>
-              <div className="mt-1 font-[family-name:var(--font-serif)] italic text-2xl font-bold text-[#2B2142]">
-                {game.spokenAloud ? 'Spoken aloud in the room 🎤' : `“${game.clue}”`}
-              </div>
-            </div>
-
             {isStoryteller ? (
-              <div className="glass-panel rounded-3xl p-5 text-center border-[#20B89E]/50">
-                <div className="text-[#169C85] font-extrabold text-base">Your clue is live! ✨</div>
-                <p className="mt-1 text-sm text-[#5D4E7A]">
-                  Waiting for friends to submit their decoy cards ({game.readyPlayerIds.length}/
-                  {game.players.length - 1} ready).
-                </p>
-              </div>
-            ) : hasSubmittedDecoys ? (
-              <div className="glass-panel rounded-3xl p-5 text-center border-[#20B89E]/60">
-                <div className="inline-flex items-center gap-1.5 text-[#169C85] font-extrabold text-lg">
-                  <Check className="w-5 h-5 stroke-[3]" />
-                  Card Locked In!
+              /* Storyteller sees ONLY their chosen card large so they can give their clue while looking at it! */
+              <div className="space-y-4 text-center">
+                <div className="rounded-3xl p-4 bg-gradient-to-br from-[#FFF3D1] to-[#FFE4B5] border-[3px] border-[#F5A623] shadow-md">
+                  <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#F58F29] text-white text-xs font-extrabold uppercase tracking-wider">
+                    <Crown className="w-4 h-4 fill-current" />
+                    You Are The Storyteller
+                  </div>
+                  <p className="mt-2 text-base font-extrabold text-[#2B2142]">
+                    Say your clue aloud while looking at your card!
+                  </p>
+                  <p className="mt-0.5 text-xs font-bold text-[#8A5A12]">
+                    Waiting for friends to pick ({game.readyPlayerIds.length}/
+                    {game.players.length - 1} ready)
+                  </p>
                 </div>
-                <p className="mt-1 text-sm text-[#5D4E7A]">
-                  Watch the TV for the reveal ({game.readyPlayerIds.length}/
-                  {game.players.length - 1} ready).
-                </p>
+
+                {mySubmittedCard && (
+                  <div className="max-w-[270px] mx-auto">
+                    <div className="aspect-[2/3] rounded-3xl overflow-hidden border-4 border-[#F5A623] shadow-2xl">
+                      <img
+                        src={mySubmittedCard.imageUrl}
+                        alt="Your chosen storyteller card"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="px-4 py-2.5 rounded-2xl bg-[#FFF2D6] border border-[#F5A623]/40 text-center text-sm font-bold text-[#A8560B]">
-                Tap{' '}
-                {game.decoysRequiredPerPlayer > 1
-                  ? `card ${submittedCount + 1} of ${game.decoysRequiredPerPlayer}`
-                  : '1 card'}{' '}
-                from your hand that fits the clue!
-              </div>
+              <>
+                <div className="glass-panel rounded-3xl p-4 text-center border-[#F5A623]/60">
+                  <div className="font-[family-name:var(--font-display)] text-2xl font-bold text-[#2B2142] flex items-center justify-center gap-2">
+                    <Mic className="w-6 h-6 text-[#FF6B8B]" />
+                    Listen to {storyteller?.name}!
+                  </div>
+                </div>
+
+                {hasSubmittedDecoys ? (
+                  <div className="glass-panel rounded-3xl p-5 text-center border-[#20B89E]/60">
+                    <div className="inline-flex items-center gap-1.5 text-[#169C85] font-extrabold text-lg">
+                      <Check className="w-5 h-5 stroke-[3]" />
+                      {game.decoysRequiredPerPlayer > 1 ? 'Both Cards Locked In!' : 'Card Locked In!'}
+                    </div>
+                    <p className="mt-1 text-sm text-[#5D4E7A]">
+                      Watch the TV for the reveal ({game.readyPlayerIds.length}/
+                      {game.players.length - 1} ready).
+                    </p>
+                  </div>
+                ) : (
+                  <div className="px-4 py-2.5 rounded-2xl bg-[#FFF2D6] border border-[#F5A623]/40 text-center text-sm font-extrabold text-[#A8560B]">
+                    {game.decoysRequiredPerPlayer > 1
+                      ? `Tap 2 cards from your hand (${selectedCardIds.length}/2 selected)`
+                      : 'Tap 1 card from your hand that matches!'}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -657,25 +658,32 @@ export const PlayerPage: React.FC = () => {
         {/* VOTING PHASE */}
         {game.phase === 'VOTING' && (
           <div className="space-y-4">
-            <div className="glass-panel rounded-3xl p-4 text-center border-[#F5A623]/60">
-              <div className="text-xs font-extrabold uppercase tracking-widest text-[#E87A24]">
-                {storyteller?.name}&apos;s Clue
-              </div>
-              <div className="mt-1 font-[family-name:var(--font-serif)] italic text-2xl font-bold text-[#2B2142]">
-                {game.spokenAloud ? 'Spoken aloud in the room 🎤' : `“${game.clue}”`}
-              </div>
-            </div>
-
             {isStoryteller ? (
-              <div className="glass-panel rounded-3xl p-6 text-center">
-                <Crown className="w-10 h-10 text-[#F58F29] mx-auto mb-2" />
-                <div className="font-extrabold text-lg text-[#2B2142]">
-                  Everyone is voting now!
+              <div className="space-y-4 text-center">
+                <div className="rounded-3xl p-5 bg-gradient-to-br from-[#FFF3D1] to-[#FFE4B5] border-[3px] border-[#F5A623] shadow-md">
+                  <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#F58F29] text-white text-xs font-extrabold uppercase tracking-wider">
+                    <Crown className="w-4 h-4 fill-current" />
+                    You Are The Storyteller
+                  </div>
+                  <div className="mt-2 font-extrabold text-lg text-[#2B2142]">
+                    Keep a poker face — everyone is voting!
+                  </div>
+                  <p className="mt-1 text-sm font-bold text-[#8A5A12]">
+                    {game.readyPlayerIds.length} / {game.players.length - 1} votes cast
+                  </p>
                 </div>
-                <p className="mt-1 text-sm text-[#5D4E7A]">
-                  Keep a poker face — {game.readyPlayerIds.length}/{game.players.length - 1} votes
-                  cast.
-                </p>
+
+                {mySubmittedCard && (
+                  <div className="max-w-[230px] mx-auto opacity-95">
+                    <div className="aspect-[2/3] rounded-3xl overflow-hidden border-4 border-[#F5A623] shadow-xl">
+                      <img
+                        src={mySubmittedCard.imageUrl}
+                        alt="Your storyteller card"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             ) : hasVoted ? (
               <div className="glass-panel rounded-3xl p-6 text-center border-[#20B89E]/60">
@@ -690,9 +698,9 @@ export const PlayerPage: React.FC = () => {
               </div>
             ) : (
               <>
-                <div className="px-4 py-2.5 rounded-2xl bg-[#FFF2D6] border border-[#F5A623]/40 text-center text-sm font-bold text-[#A8560B]">
+                <div className="px-4 py-3 rounded-2xl bg-[#FFF2D6] border-2 border-[#F5A623]/45 text-center text-base font-extrabold text-[#A8560B]">
                   Which card is {storyteller?.name}&apos;s?
-                  {game.maxVotesPerPlayer > 1 ? ' (Pick 1 for +1 bonus, or split 2)' : ''}
+                  {game.maxVotesPerPlayer > 1 ? ' (Pick 1 for +1 bonus, or 2)' : ''}
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
@@ -755,48 +763,65 @@ export const PlayerPage: React.FC = () => {
 
         {/* REVEAL SCORING SUMMARY ON PHONE */}
         {game.phase === 'REVEAL_SCORING' && myDelta && (
-          <div className="glass-panel rounded-3xl p-6 text-center space-y-3 border-[#F5A623]/60">
-            <div className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#E87A24]">
-              Round {game.roundNumber} Results
+          <div className="space-y-4">
+            <div className="glass-panel rounded-3xl p-5 text-center space-y-2.5 border-[#F5A623]/60">
+              <div className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#E87A24]">
+                Round {game.roundNumber} Results
+              </div>
+              <div className="font-[family-name:var(--font-display)] text-5xl font-bold gold-text">
+                +{myDelta.totalDelta} {myDelta.totalDelta === 1 ? 'step' : 'steps'}!
+              </div>
+              <div className="flex flex-wrap justify-center gap-2 text-xs">
+                {myDelta.storytellerPoints > 0 && (
+                  <span className="px-3 py-1 rounded-full bg-[#FFF2D6] text-[#C86B11] font-extrabold">
+                    Storyteller +{myDelta.storytellerPoints}
+                  </span>
+                )}
+                {myDelta.correctGuessPoints > 0 && (
+                  <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 font-extrabold">
+                    Correct Guess +{myDelta.correctGuessPoints}
+                  </span>
+                )}
+                {myDelta.odysseySingleVoteBonus > 0 && (
+                  <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-700 font-extrabold">
+                    Single-Vote Bonus +{myDelta.odysseySingleVoteBonus}
+                  </span>
+                )}
+                {myDelta.allOrNoneCompensation > 0 && (
+                  <span className="px-3 py-1 rounded-full bg-violet-100 text-violet-700 font-extrabold">
+                    All/None Bonus +{myDelta.allOrNoneCompensation}
+                  </span>
+                )}
+                {myDelta.decoyBonusPoints > 0 && (
+                  <span className="px-3 py-1 rounded-full bg-pink-100 text-pink-700 font-extrabold">
+                    Fooled Friends +{myDelta.decoyBonusPoints}
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="font-[family-name:var(--font-display)] text-5xl font-bold gold-text">
-              +{myDelta.totalDelta} {myDelta.totalDelta === 1 ? 'step' : 'steps'}!
-            </div>
-            <div className="flex flex-wrap justify-center gap-2 text-xs">
-              {myDelta.storytellerPoints > 0 && (
-                <span className="px-3 py-1 rounded-full bg-[#FFF2D6] text-[#C86B11] font-extrabold">
-                  Storyteller +{myDelta.storytellerPoints}
-                </span>
-              )}
-              {myDelta.correctGuessPoints > 0 && (
-                <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 font-extrabold">
-                  Correct Guess +{myDelta.correctGuessPoints}
-                </span>
-              )}
-              {myDelta.odysseySingleVoteBonus > 0 && (
-                <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-700 font-extrabold">
-                  Single-Vote Bonus +{myDelta.odysseySingleVoteBonus}
-                </span>
-              )}
-              {myDelta.allOrNoneCompensation > 0 && (
-                <span className="px-3 py-1 rounded-full bg-violet-100 text-violet-700 font-extrabold">
-                  All/None Bonus +{myDelta.allOrNoneCompensation}
-                </span>
-              )}
-              {myDelta.decoyBonusPoints > 0 && (
-                <span className="px-3 py-1 rounded-full bg-pink-100 text-pink-700 font-extrabold">
-                  Fooled Friends +{myDelta.decoyBonusPoints}
-                </span>
-              )}
-              {myDelta.totalDelta === 0 && (
-                <span className="px-3 py-1 rounded-full bg-[#F3ECF9] text-[#6B5B8A] font-bold">
-                  No steps this round — next one is yours!
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-[#5D4E7A] pt-1 font-medium">
-              Watch your character hop on the TV! 🎉
-            </p>
+
+            {game.gameEndingSoon ? (
+              <div className="rounded-3xl p-5 bg-gradient-to-r from-[#FFF3D1] to-[#FFE1EE] border-2 border-[#F5A623] text-center font-extrabold text-lg text-[#2B2142]">
+                🏆 Someone reached 30! Watch the TV!
+              </div>
+            ) : isNextStoryteller ? (
+              <div className="rounded-3xl p-5 bg-gradient-to-br from-[#FFF3D1] to-[#FFE4B5] border-[3px] border-[#F5A623] shadow-md text-center">
+                <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-[#F58F29] text-white text-sm font-extrabold uppercase tracking-wider">
+                  <Crown className="w-5 h-5 fill-current" />
+                  You Are The Next Storyteller!
+                </div>
+                <p className="mt-2 text-sm font-bold text-[#2B2142]">
+                  Whenever everyone is ready, tap a card below and hit{' '}
+                  <strong>Lock In Card</strong> to automatically start Round {game.roundNumber + 1}!
+                </p>
+              </div>
+            ) : (
+              <div className="glass-panel rounded-2xl p-4 text-center text-sm font-bold text-[#5D4E7A]">
+                Watch your character hop on the TV! Next up:{' '}
+                <strong className="text-[#E87A24]">{nextStoryteller?.name}</strong> is the next
+                Storyteller.
+              </div>
+            )}
           </div>
         )}
 
@@ -813,78 +838,99 @@ export const PlayerPage: React.FC = () => {
           </div>
         )}
 
-        {/* PRIVATE HAND GRID (Clue & Decoy phases) */}
-        {(game.phase === 'STORYTELLER_CLUE' || game.phase === 'DECOY_SUBMISSION') &&
-          myHand.length > 0 && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#6B5B8A]">
-                  Your Secret Hand ({myHand.length})
-                </span>
-                <span className="text-xs font-semibold text-[#8A7BA6]">Tap 🔍 to zoom</span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
-                {myHand.map((card) => {
-                  const isSelected = selectedCardId === card.id;
-
-                  return (
-                    <motion.div
-                      key={card.id}
-                      layout
-                      whileTap={{ scale: 0.97 }}
-                      onClick={() => canSelectFromHand && setSelectedCardId(card.id)}
-                      className={`relative aspect-[2/3] rounded-2xl overflow-hidden border-[3px] transition-all shadow-md ${
-                        isSelected
-                          ? 'border-[#F58F29] scale-[1.03] ring-4 ring-[#F5A623]/35'
-                          : 'border-white'
-                      } ${canSelectFromHand ? 'cursor-pointer' : ''}`}
-                    >
-                      <img
-                        src={card.imageUrl}
-                        alt="Card in hand"
-                        loading="eager"
-                        decoding="async"
-                        className="w-full h-full object-cover bg-[#F4EAD8]"
-                      />
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setZoomContext({ card, canSelect: canSelectFromHand });
-                        }}
-                        className="absolute top-2 right-2 w-9 h-9 rounded-full bg-white/90 text-[#2B2142] flex items-center justify-center shadow"
-                        title="Inspect artwork"
-                      >
-                        <Maximize2 className="w-4 h-4" />
-                      </button>
-                      {isSelected && (
-                        <div className="absolute inset-x-0 bottom-0 py-1.5 bg-[#F58F29] text-white text-center text-xs font-extrabold uppercase tracking-wider">
-                          Selected ✓
-                        </div>
-                      )}
-                    </motion.div>
-                  );
-                })}
-              </div>
+        {/* PRIVATE HAND GRID */}
+        {showHandGrid && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#6B5B8A]">
+                Your Secret Hand ({myHand.length})
+              </span>
+              <span className="text-xs font-semibold text-[#8A7BA6]">Tap 🔍 to zoom</span>
             </div>
-          )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+              {myHand.map((card) => {
+                const selIdx = selectedCardIds.indexOf(card.id);
+                const isSelected = selIdx !== -1;
+
+                return (
+                  <motion.div
+                    key={card.id}
+                    layout
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => canSelectFromHand && toggleHandCard(card.id, maxHandSelect)}
+                    className={`relative aspect-[2/3] rounded-2xl overflow-hidden border-[3px] transition-all shadow-md ${
+                      isSelected
+                        ? 'border-[#F58F29] scale-[1.03] ring-4 ring-[#F5A623]/35'
+                        : 'border-white'
+                    } ${canSelectFromHand ? 'cursor-pointer' : ''}`}
+                  >
+                    <img
+                      src={card.imageUrl}
+                      alt="Card in hand"
+                      loading="eager"
+                      decoding="async"
+                      className="w-full h-full object-cover bg-[#F4EAD8]"
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setZoomContext({ card, canSelect: canSelectFromHand });
+                      }}
+                      className="absolute top-2 right-2 w-9 h-9 rounded-full bg-white/90 text-[#2B2142] flex items-center justify-center shadow"
+                      title="Inspect artwork"
+                    >
+                      <Maximize2 className="w-4 h-4" />
+                    </button>
+                    {isSelected && (
+                      <div className="absolute inset-x-0 bottom-0 py-1.5 bg-[#F58F29] text-white text-center text-xs font-extrabold uppercase tracking-wider">
+                        {maxHandSelect > 1 ? `Card ${selIdx + 1} ✓` : 'Selected ✓'}
+                      </div>
+                    )}
+                  </motion.div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </main>
 
-      {/* STICKY BOTTOM ACTION BAR (No scrolling back up needed!) */}
-      {(showStickyDecoyBar || showStickyVoteBar) && (
-        <div className="fixed bottom-0 inset-x-0 z-30 p-4 bg-white/92 backdrop-blur-md border-t-2 border-[#F5A623]/30 shadow-[0_-8px_24px_rgba(43,33,66,0.1)]">
+      {/* STICKY BOTTOM ACTION BAR */}
+      {(showStickyStorytellerBar || showStickyDecoyBar || showStickyVoteBar) && (
+        <div className="fixed bottom-0 inset-x-0 z-30 p-4 bg-white/95 backdrop-blur-md border-t-2 border-[#F5A623]/35 shadow-[0_-8px_28px_rgba(43,33,66,0.12)]">
           <div className="max-w-lg mx-auto">
+            {showStickyStorytellerBar && (
+              <button
+                onClick={handleStorytellerLockCard}
+                className="w-full py-4 rounded-2xl font-extrabold text-lg gold-button flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Send className="w-5 h-5" />
+                {isNextStoryteller
+                  ? `Lock In Card & Start Round ${game.roundNumber + 1}`
+                  : 'Lock In Card'}
+              </button>
+            )}
+
             {showStickyDecoyBar && (
               <button
-                onClick={handleSubmitDecoy}
-                disabled={!selectedCardId}
+                onClick={handleSubmitDecoys}
+                disabled={selectedCardIds.length !== game.decoysRequiredPerPlayer}
                 className="w-full py-4 rounded-2xl font-extrabold text-lg gold-button disabled:opacity-40 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Check className="w-5 h-5 stroke-[3]" />
-                {selectedCardId ? 'Submit Selected Card' : 'Tap a Card Above to Select'}
+                {game.decoysRequiredPerPlayer > 1
+                  ? selectedCardIds.length === 2
+                    ? 'Confirm Both Cards ✓'
+                    : `Pick ${2 - selectedCardIds.length} More Card${
+                        2 - selectedCardIds.length === 1 ? '' : 's'
+                      } (${selectedCardIds.length}/2)`
+                  : selectedCardIds.length === 1
+                  ? 'Confirm Selected Card ✓'
+                  : 'Tap a Card Above to Select'}
               </button>
             )}
+
             {showStickyVoteBar && (
               <button
                 onClick={handleSubmitVote}
@@ -932,7 +978,7 @@ export const PlayerPage: React.FC = () => {
                   if (zoomContext.slotIndex !== undefined) {
                     toggleVoteSlot(zoomContext.slotIndex);
                   } else {
-                    setSelectedCardId(zoomContext.card.id);
+                    toggleHandCard(zoomContext.card.id, maxHandSelect);
                   }
                   setZoomContext(null);
                 }}

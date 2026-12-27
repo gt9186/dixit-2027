@@ -237,7 +237,7 @@ io.on('connection', (socket) => {
   socket.on(
     'player:submitClue',
     (
-      payload: { roomCode: string; playerId: string; cardId: string; clue: string; spokenAloud: boolean },
+      payload: { roomCode: string; playerId: string; cardId: string; clue?: string; spokenAloud?: boolean },
       callback?: (res: { ok: boolean; error?: string }) => void
     ) => {
       try {
@@ -245,8 +245,8 @@ io.on('connection', (socket) => {
           payload.roomCode,
           payload.playerId,
           payload.cardId,
-          payload.clue,
-          payload.spokenAloud
+          payload.clue ?? '',
+          payload.spokenAloud ?? true
         );
         broadcastRoom(room);
         callback?.({ ok: true });
@@ -259,11 +259,12 @@ io.on('connection', (socket) => {
   socket.on(
     'player:submitDecoy',
     (
-      payload: { roomCode: string; playerId: string; cardId: string },
+      payload: { roomCode: string; playerId: string; cardId?: string; cardIds?: string[] },
       callback?: (res: { ok: boolean; error?: string }) => void
     ) => {
       try {
-        const room = roomManager.submitDecoy(payload.roomCode, payload.playerId, payload.cardId);
+        const ids = payload.cardIds ?? (payload.cardId ? [payload.cardId] : []);
+        const room = roomManager.submitDecoy(payload.roomCode, payload.playerId, ids);
         broadcastRoom(room);
         callback?.({ ok: true });
       } catch (err) {
@@ -279,13 +280,29 @@ io.on('connection', (socket) => {
       callback?: (res: { ok: boolean; error?: string }) => void
     ) => {
       try {
-        const room = roomManager.submitPlayerVote(
+        const { room, shouldAutoEndGame } = roomManager.submitPlayerVote(
           payload.roomCode,
           payload.playerId,
           payload.slotIndices
         );
         broadcastRoom(room);
         callback?.({ ok: true });
+
+        // Auto-transition to Champion Podium once hopping animation finishes (no Next Round button needed!)
+        if (shouldAutoEndGame) {
+          const roomCode = room.code;
+          setTimeout(() => {
+            try {
+              const latest = roomManager.getRoom(roomCode);
+              if (latest && latest.state.phase === 'REVEAL_SCORING') {
+                roomManager.nextRound(roomCode);
+                broadcastRoom(latest);
+              }
+            } catch {
+              // ignore if host already reset
+            }
+          }, 4200);
+        }
       } catch (err) {
         callback?.({ ok: false, error: (err as Error).message });
       }

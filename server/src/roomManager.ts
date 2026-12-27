@@ -6,10 +6,11 @@ import {
   createInitialGameState,
   getPlayerPrivateState,
   getPublicGameState,
+  hasReachedWinningCondition,
   removePlayer,
   resetToLobby,
   startGame,
-  submitDecoyCard,
+  submitDecoyCards,
   submitStorytellerClue,
   submitVote,
   updateSettings,
@@ -36,6 +37,10 @@ function generateRoomCode(existing: Set<string>): string {
     if (!existing.has(code)) return code;
   }
   return crypto.randomBytes(2).toString('hex').toUpperCase();
+}
+
+function cryptoRng(): number {
+  return crypto.randomInt(0, 1_000_000) / 1_000_000;
 }
 
 export class RoomManager {
@@ -171,27 +176,32 @@ export class RoomManager {
     code: string,
     playerId: string,
     cardId: string,
-    clue: string,
-    spokenAloud: boolean
+    clue: string = '',
+    spokenAloud: boolean = true
   ): Room {
     const room = this.getRoom(code);
     if (!room) throw new Error('Room not found.');
-    submitStorytellerClue(room.state, playerId, cardId, clue, spokenAloud);
+    submitStorytellerClue(room.state, playerId, cardId, clue, spokenAloud, cryptoRng);
     return room;
   }
 
-  submitDecoy(code: string, playerId: string, cardId: string): Room {
+  submitDecoy(code: string, playerId: string, cardIds: string[]): Room {
     const room = this.getRoom(code);
     if (!room) throw new Error('Room not found.');
-    submitDecoyCard(room.state, playerId, cardId);
+    submitDecoyCards(room.state, playerId, cardIds, cryptoRng);
     return room;
   }
 
-  submitPlayerVote(code: string, playerId: string, slotIndices: number[]): Room {
+  submitPlayerVote(
+    code: string,
+    playerId: string,
+    slotIndices: number[]
+  ): { room: Room; shouldAutoEndGame: boolean } {
     const room = this.getRoom(code);
     if (!room) throw new Error('Room not found.');
-    submitVote(room.state, playerId, slotIndices);
-    return room;
+    const roundCompleted = submitVote(room.state, playerId, slotIndices);
+    const shouldAutoEndGame = roundCompleted && hasReachedWinningCondition(room.state);
+    return { room, shouldAutoEndGame };
   }
 
   nextRound(code: string): Room {

@@ -1,18 +1,20 @@
 import React from 'react';
-import { AVATARS, Player } from '@dixit-2027/shared';
+import { Player } from '@dixit-2027/shared';
+import { CartoonHead } from './CartoonHead';
 
 interface PlayerAvatarProps {
   player: Pick<Player, 'name' | 'avatarId' | 'avatarImage' | 'color'>;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   className?: string;
 }
 
 const SIZE_CLASSES: Record<NonNullable<PlayerAvatarProps['size']>, string> = {
-  xs: 'w-7 h-7 text-xs',
-  sm: 'w-9 h-9 text-sm',
-  md: 'w-12 h-12 text-xl',
-  lg: 'w-16 h-16 text-2xl',
-  xl: 'w-24 h-24 text-4xl',
+  xs: 'w-8 h-8',
+  sm: 'w-11 h-11',
+  md: 'w-14 h-14',
+  lg: 'w-20 h-20',
+  xl: 'w-24 h-24',
+  '2xl': 'w-28 h-28',
 };
 
 export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
@@ -20,16 +22,12 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   size = 'md',
   className = '',
 }) => {
-  const fallback = AVATARS.find((a) => a.id === player.avatarId) ?? AVATARS[0];
-  const initial = (player.name || '?').trim().charAt(0).toUpperCase();
-
   return (
     <div
-      className={`relative rounded-full overflow-hidden flex items-center justify-center shrink-0 border-2 shadow-sm font-extrabold ${SIZE_CLASSES[size]} ${className}`}
+      className={`relative rounded-full overflow-hidden flex items-center justify-center shrink-0 border-[3px] shadow-md ${SIZE_CLASSES[size]} ${className}`}
       style={{
         backgroundColor: `${player.color}28`,
         borderColor: player.color,
-        color: '#2B2142',
       }}
     >
       {player.avatarImage ? (
@@ -39,9 +37,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           className="w-full h-full object-cover"
         />
       ) : (
-        <span className="select-none" title={player.name}>
-          {initial || fallback.emoji}
-        </span>
+        <CartoonHead name={player.name} accentColor={player.color} />
       )}
     </div>
   );

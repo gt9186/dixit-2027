@@ -186,13 +186,75 @@ export function getStoryteller(state: InternalGameState): Player | null {
   return state.players[state.storytellerIndex % state.players.length] ?? null;
 }
 
+export function getNextStoryteller(state: InternalGameState): Player | null {
+  if (state.players.length === 0 || state.phase === 'LOBBY') return null;
+  return state.players[(state.storytellerIndex + 1) % state.players.length] ?? null;
+}
+
+export function hasReachedWinningCondition(state: InternalGameState): boolean {
+  if (state.players.length === 0) return false;
+  const maxScore = Math.max(...state.players.map((p) => p.score));
+  return maxScore >= state.settings.targetScore;
+}
+
+function refillHands(
+  state: InternalGameState,
+  rng: () => number = Math.random
+): boolean {
+  const handSize = getHandSizeForPlayerCount(state.players.length);
+  const cardsNeeded = state.players.reduce(
+    (sum, p) => sum + Math.max(0, handSize - (state.hands[p.id]?.length ?? 0)),
+    0
+  );
+
+  if (state.drawPile.length < cardsNeeded) {
+    if (state.drawPile.length + state.discardPile.length < cardsNeeded) {
+      return false;
+    }
+    const reshuffled = shuffleArray(state.discardPile, rng);
+    state.drawPile.push(...reshuffled);
+    state.discardPile = [];
+  }
+
+  for (const p of state.players) {
+    const hand = state.hands[p.id] ?? [];
+    while (hand.length < handSize && state.drawPile.length > 0) {
+      const card = state.drawPile.shift()!;
+      hand.push(card);
+    }
+    state.hands[p.id] = hand;
+  }
+  return true;
+}
+
 export function submitStorytellerClue(
   state: InternalGameState,
   playerId: string,
   cardId: string,
-  clue: string,
-  spokenAloud: boolean
+  clue: string = '',
+  spokenAloud: boolean = true,
+  rng: () => number = Math.random
 ): void {
+  // Seamless auto-next-round: if in REVEAL_SCORING and the NEXT storyteller locks in a card, advance automatically!
+  if (state.phase === 'REVEAL_SCORING') {
+    if (hasReachedWinningCondition(state)) {
+      throw new Error('The game has already been won!');
+    }
+    const nextST = getNextStoryteller(state);
+    if (!nextST || nextST.id !== playerId) {
+      throw new Error('Waiting for the next Storyteller to pick a card.');
+    }
+    for (const sub of state.submissions) {
+      state.discardPile.push(sub.card);
+    }
+    state.submissions = [];
+    state.votes = {};
+    refillHands(state, rng);
+    state.roundNumber += 1;
+    state.storytellerIndex = (state.storytellerIndex + 1) % state.players.length;
+    state.phase = 'STORYTELLER_CLUE';
+  }
+
   if (state.phase !== 'STORYTELLER_CLUE') {
     throw new Error('Not currently waiting for the Storyteller clue.');
   }
@@ -201,9 +263,6 @@ export function submitStorytellerClue(
     throw new Error('Only the current Storyteller can submit the clue.');
   }
   const trimmedClue = clue.trim().slice(0, 120);
-  if (!spokenAloud && !trimmedClue) {
-    throw new Error('Please enter a clue or choose Spoken Aloud mode.');
-  }
 
   const hand = state.hands[playerId] ?? [];
   const cardIdx = hand.findIndex((c) => c.id === cardId);
@@ -212,17 +271,17 @@ export function submitStorytellerClue(
   }
   const [card] = hand.splice(cardIdx, 1);
 
-  state.clue = spokenAloud ? 'Spoken aloud in the room' : trimmedClue;
-  state.spokenAloud = spokenAloud;
+  state.clue = trimmedClue;
+  state.spokenAloud = spokenAloud || !trimmedClue;
   state.submissions = [{ card, ownerId: playerId, slotIndex: 0 }];
   state.votes = {};
   state.phase = 'DECOY_SUBMISSION';
 }
 
-export function submitDecoyCard(
+export function submitDecoyCards(
   state: InternalGameState,
   playerId: string,
-  cardId: string,
+  cardIds: string[],
   rng: () => number = Math.random
 ): boolean {
   if (state.phase !== 'DECOY_SUBMISSION') {
@@ -234,23 +293,35 @@ export function submitDecoyCard(
   }
   const required = getDecoysRequired(state.players.length);
   const existingCount = state.submissions.filter((s) => s.ownerId === playerId).length;
-  if (existingCount >= required) {
+  const remaining = required - existingCount;
+  if (remaining <= 0) {
     throw new Error('You have already submitted your decoy card(s).');
   }
 
-  const hand = state.hands[playerId] ?? [];
-  const cardIdx = hand.findIndex((c) => c.id === cardId);
-  if (cardIdx === -1) {
-    throw new Error('Selected card is not in your hand.');
+  const uniqueCardIds = Array.from(new Set(cardIds));
+  if (uniqueCardIds.length === 0 || uniqueCardIds.length > remaining) {
+    throw new Error(`Please select ${remaining} card(s).`);
   }
-  const [card] = hand.splice(cardIdx, 1);
-  state.submissions.push({ card, ownerId: playerId, slotIndex: 0 });
+
+  const hand = state.hands[playerId] ?? [];
+  // Validate all card IDs exist in hand before mutating
+  for (const cid of uniqueCardIds) {
+    if (!hand.some((c) => c.id === cid)) {
+      throw new Error('Selected card is not in your hand.');
+    }
+  }
+
+  for (const cid of uniqueCardIds) {
+    const idx = hand.findIndex((c) => c.id === cid);
+    const [card] = hand.splice(idx, 1);
+    state.submissions.push({ card, ownerId: playerId, slotIndex: 0 });
+  }
 
   // Check if all non-storytellers have submitted required decoys
   const expectedTotal = 1 + (state.players.length - 1) * required;
   if (state.submissions.length >= expectedTotal) {
-    // Shuffle submissions and assign slotIndex 0..N-1
-    const shuffled = shuffleArray(state.submissions, rng);
+    // Double-pass Fisher-Yates shuffle for thorough randomization on TV
+    const shuffled = shuffleArray(shuffleArray(state.submissions, rng), rng);
     state.submissions = shuffled.map((sub, idx) => ({
       ...sub,
       slotIndex: idx,
@@ -259,6 +330,15 @@ export function submitDecoyCard(
     return true;
   }
   return false;
+}
+
+export function submitDecoyCard(
+  state: InternalGameState,
+  playerId: string,
+  cardId: string,
+  rng: () => number = Math.random
+): boolean {
+  return submitDecoyCards(state, playerId, [cardId], rng);
 }
 
 export function submitVote(
@@ -404,6 +484,12 @@ export function scoreCurrentRound(state: InternalGameState): RoundSummary {
 
   state.lastRoundSummary = summary;
   state.phase = 'REVEAL_SCORING';
+
+  // Immediately top up hands so the next Storyteller can pick a card during REVEAL_SCORING to auto-start next round!
+  if (!hasReachedWinningCondition(state)) {
+    refillHands(state);
+  }
+
   return summary;
 }
 
@@ -432,35 +518,12 @@ export function advanceToNextRound(
     return 'GAME_OVER';
   }
 
-  // Draw cards back up to handSize
-  const handSize = getHandSizeForPlayerCount(state.players.length);
-  const cardsNeeded = state.players.reduce(
-    (sum, p) => sum + Math.max(0, handSize - (state.hands[p.id]?.length ?? 0)),
-    0
-  );
-
-  // If draw pile doesn't have enough cards, reshuffle discard pile so party keeps going
-  if (state.drawPile.length < cardsNeeded) {
-    if (state.drawPile.length + state.discardPile.length < cardsNeeded) {
-      // Truly out of cards — end game
-      state.winnerIds = state.players
-        .filter((p) => p.score === maxScore)
-        .map((p) => p.id);
-      state.phase = 'GAME_OVER';
-      return 'GAME_OVER';
-    }
-    const reshuffled = shuffleArray(state.discardPile, rng);
-    state.drawPile.push(...reshuffled);
-    state.discardPile = [];
-  }
-
-  for (const p of state.players) {
-    const hand = state.hands[p.id] ?? [];
-    while (hand.length < handSize && state.drawPile.length > 0) {
-      const card = state.drawPile.shift()!;
-      hand.push(card);
-    }
-    state.hands[p.id] = hand;
+  if (!refillHands(state, rng)) {
+    state.winnerIds = state.players
+      .filter((p) => p.score === maxScore)
+      .map((p) => p.id);
+    state.phase = 'GAME_OVER';
+    return 'GAME_OVER';
   }
 
   state.roundNumber += 1;
@@ -511,21 +574,30 @@ export function getPublicGameState(state: InternalGameState): PublicGameState {
 
   const tableCards: PublicTableCard[] =
     state.phase === 'VOTING' || revealDetails
-      ? state.submissions.map((sub) => {
-          const base: PublicTableCard = {
-            card: sub.card,
-            slotIndex: sub.slotIndex,
-          };
-          if (revealDetails) {
-            base.ownerId = sub.ownerId;
-            base.isStorytellerCard = storyteller?.id === sub.ownerId;
-            base.voterIds = Object.entries(state.votes)
-              .filter(([, slots]) => slots.includes(sub.slotIndex))
-              .map(([voterId]) => voterId);
-          }
-          return base;
-        })
+      ? [...state.submissions]
+          .sort((a, b) => a.slotIndex - b.slotIndex)
+          .map((sub) => {
+            const base: PublicTableCard = {
+              card: sub.card,
+              slotIndex: sub.slotIndex,
+            };
+            if (revealDetails) {
+              base.ownerId = sub.ownerId;
+              base.isStorytellerCard = storyteller?.id === sub.ownerId;
+              base.voterIds = Object.entries(state.votes)
+                .filter(([, slots]) => slots.includes(sub.slotIndex))
+                .map(([voterId]) => voterId);
+            }
+            return base;
+          })
       : [];
+
+  const gameEndingSoon =
+    state.phase === 'REVEAL_SCORING' && hasReachedWinningCondition(state);
+  const nextStoryteller =
+    state.phase === 'REVEAL_SCORING' && !gameEndingSoon
+      ? getNextStoryteller(state)
+      : null;
 
   return {
     roomCode: state.roomCode,
@@ -534,6 +606,8 @@ export function getPublicGameState(state: InternalGameState): PublicGameState {
     settings: { ...state.settings },
     players: state.players.map((p) => ({ ...p })),
     storytellerId: storyteller?.id ?? null,
+    nextStorytellerId: nextStoryteller?.id ?? null,
+    gameEndingSoon,
     clue: state.clue,
     spokenAloud: state.spokenAloud,
     drawPileCount: state.drawPile.length,
@@ -551,9 +625,10 @@ export function getPlayerPrivateState(
   playerId: string
 ): PlayerPrivateState {
   const hand = state.hands[playerId] ?? [];
-  const submittedCardIds = state.submissions
+  const submittedCards = state.submissions
     .filter((s) => s.ownerId === playerId)
-    .map((s) => s.card.id);
+    .map((s) => s.card);
+  const submittedCardIds = submittedCards.map((c) => c.id);
   const votedSlotIndices = state.votes[playerId] ?? [];
   const ownTableSlotIndices =
     state.phase === 'VOTING' ||
@@ -568,6 +643,7 @@ export function getPlayerPrivateState(
     playerId,
     hand: [...hand],
     submittedCardIds,
+    submittedCards,
     votedSlotIndices: [...votedSlotIndices],
     ownTableSlotIndices,
   };
