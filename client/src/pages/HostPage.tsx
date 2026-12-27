@@ -73,14 +73,14 @@ export const HostPage: React.FC = () => {
     };
 
     socket.on('game:state', handleState);
+    socket.on('connect', initRoom);
     if (socket.connected) {
       initRoom();
-    } else {
-      socket.once('connect', initRoom);
     }
 
     return () => {
       socket.off('game:state', handleState);
+      socket.off('connect', initRoom);
     };
   }, []);
 
@@ -101,9 +101,9 @@ export const HostPage: React.FC = () => {
         sound.playVictory();
         const fire = () =>
           confetti({
-            particleCount: 90,
-            spread: 85,
-            origin: { y: 0.62 },
+            particleCount: 110,
+            spread: 95,
+            origin: { y: 0.6 },
             colors: ['#F5C451', '#FF5D9E', '#3CE6C8', '#FFE49B', '#C084FC'],
           });
         fire();
@@ -120,31 +120,14 @@ export const HostPage: React.FC = () => {
     return `${base}/play/${game.roomCode}`;
   }, [game, netInfo]);
 
+  const totalCards = useMemo(
+    () => netInfo?.decks.reduce((s, d) => s + d.cardCount, 0) ?? 0,
+    [netInfo]
+  );
+
   const toggleMute = () => {
     sound.muted = !muted;
     setMuted(!muted);
-  };
-
-  const handleToggleDeck = (deckId: string) => {
-    if (!game) return;
-    const current = game.settings.selectedDeckIds;
-    const next = current.includes(deckId)
-      ? current.length > 1
-        ? current.filter((id) => id !== deckId)
-        : current
-      : [...current, deckId];
-    getSocket().emit('host:updateSettings', {
-      roomCode: game.roomCode,
-      settings: { selectedDeckIds: next },
-    });
-  };
-
-  const handleTargetScore = (score: number) => {
-    if (!game) return;
-    getSocket().emit('host:updateSettings', {
-      roomCode: game.roomCode,
-      settings: { targetScore: score },
-    });
   };
 
   const handleKick = (playerId: string) => {
@@ -172,9 +155,9 @@ export const HostPage: React.FC = () => {
 
   if (!game) {
     return (
-      <div className="min-h-screen festive-bg flex flex-col items-center justify-center text-[#FFE49B] gap-4">
-        <Sparkles className="w-10 h-10 animate-spin" />
-        <p className="font-[family-name:var(--font-display)] text-xl tracking-widest">
+      <div className="min-h-screen festive-bg flex flex-col items-center justify-center text-[#FFE49B] gap-5">
+        <Sparkles className="w-14 h-14 animate-spin" />
+        <p className="font-[family-name:var(--font-display)] text-3xl tracking-widest">
           PREPARING TABLE...
         </p>
       </div>
@@ -200,121 +183,127 @@ export const HostPage: React.FC = () => {
       <SparkleBackdrop />
 
       {/* Top TV Header Bar */}
-      <header className="relative z-10 flex items-center justify-between px-6 lg:px-10 py-4 border-b border-[#F5C451]/15 bg-[#0B0D1D]/45 backdrop-blur-md">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="w-6 h-6 text-[#F5C451]" />
-            <span className="font-[family-name:var(--font-display)] text-2xl font-extrabold tracking-widest gold-text">
+      <header className="relative z-10 flex items-center justify-between px-8 lg:px-12 py-5 border-b border-[#F5C451]/20 bg-[#0B0D1D]/55 backdrop-blur-md">
+        <div className="flex items-center gap-5">
+          <div className="flex items-center gap-3">
+            <Sparkles className="w-8 h-8 text-[#F5C451]" />
+            <span className="font-[family-name:var(--font-display)] text-3xl lg:text-4xl font-extrabold tracking-widest gold-text">
               DIXIT 2027
             </span>
           </div>
           {game.phase !== 'LOBBY' && (
-            <span className="px-3 py-1 rounded-full bg-[#F5C451]/15 border border-[#F5C451]/35 text-xs font-bold uppercase tracking-widest text-[#FFE49B]">
+            <span className="px-4 py-1.5 rounded-full bg-[#F5C451]/18 border border-[#F5C451]/45 text-base font-bold uppercase tracking-widest text-[#FFE49B]">
               Round {game.roundNumber}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-4">
-          <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/6 border border-white/10 text-xs font-semibold text-[#FFF7E8]/80">
-            <Wifi className="w-3.5 h-3.5 text-[#3CE6C8]" />
+        <div className="flex items-center gap-5">
+          <div className="hidden sm:flex items-center gap-2.5 px-5 py-2 rounded-full bg-white/8 border border-white/15 text-base font-semibold text-[#FFF7E8]/85">
+            <Wifi className="w-5 h-5 text-[#3CE6C8]" />
             <span>Room</span>
-            <strong className="font-[family-name:var(--font-display)] text-sm tracking-[0.2em] text-[#FFE49B]">
+            <strong className="font-[family-name:var(--font-display)] text-xl tracking-[0.22em] text-[#FFE49B]">
               {game.roomCode}
             </strong>
           </div>
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#FFF7E8]/70">
-            <Layers className="w-4 h-4 text-[#F5C451]" />
-            <span>{game.drawPileCount > 0 ? `${game.drawPileCount} left` : `${netInfo?.decks.reduce((s, d) => s + d.cardCount, 0) ?? 0} cards`}</span>
+          <div className="flex items-center gap-2 text-base font-semibold text-[#FFF7E8]/75">
+            <Layers className="w-5 h-5 text-[#F5C451]" />
+            <span>
+              {game.drawPileCount > 0 ? `${game.drawPileCount} cards left` : `${totalCards} cards`}
+            </span>
           </div>
           <button
             onClick={toggleMute}
-            className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
+            className="w-12 h-12 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
             title={muted ? 'Unmute sounds' : 'Mute sounds'}
           >
-            {muted ? <VolumeX className="w-4 h-4 text-white/60" /> : <Volume2 className="w-4 h-4 text-[#FFE49B]" />}
+            {muted ? (
+              <VolumeX className="w-6 h-6 text-white/60" />
+            ) : (
+              <Volume2 className="w-6 h-6 text-[#FFE49B]" />
+            )}
           </button>
         </div>
       </header>
 
       {/* MAIN CONTENT STAGE */}
-      <main className="relative z-10 flex-1 flex flex-col justify-center px-6 lg:px-10 py-6 max-w-[1600px] w-full mx-auto">
+      <main className="relative z-10 flex-1 flex flex-col justify-center px-8 lg:px-12 py-6 max-w-[1720px] w-full mx-auto">
         <AnimatePresence mode="wait">
-          {/* ===================== LOBBY ===================== */}
+          {/* ===================== LOBBY (LIVING ROOM TV OPTIMIZED) ===================== */}
           {game.phase === 'LOBBY' && (
             <motion.div
               key="lobby"
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -16 }}
-              className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
+              className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch"
             >
-              {/* Left: QR Join Plaque */}
-              <div className="lg:col-span-5 glass-panel rounded-3xl p-7 flex flex-col items-center text-center">
-                <span className="text-xs font-bold uppercase tracking-[0.24em] text-[#FFE49B]/80">
-                  Scan with Phone Camera to Join
+              {/* Left: HUGE Scannable QR Join Plaque */}
+              <div className="lg:col-span-5 glass-panel rounded-3xl p-8 lg:p-10 flex flex-col items-center justify-center text-center">
+                <span className="text-lg lg:text-xl font-extrabold uppercase tracking-[0.22em] text-[#FFE49B]">
+                  Scan to Join Party
                 </span>
 
-                <div className="mt-5 p-4 rounded-3xl bg-[#FFFDF7] shadow-[0_0_45px_rgba(245,196,81,0.28)] border-4 border-[#F5C451]">
+                <div className="mt-6 p-5 rounded-3xl bg-[#FFFDF7] shadow-[0_0_60px_rgba(245,196,81,0.34)] border-4 border-[#F5C451]">
                   <QRCodeSVG
-                    value={joinUrl || 'http://localhost:5173'}
-                    size={228}
+                    value={joinUrl || 'http://localhost:3001'}
+                    size={360}
                     level="M"
                     bgColor="#FFFDF7"
                     fgColor="#120F28"
+                    className="w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] xl:w-[380px] xl:h-[380px]"
                   />
                 </div>
 
-                <div className="mt-5 flex flex-col items-center">
-                  <span className="text-xs uppercase tracking-[0.2em] text-white/55">
+                <div className="mt-6 flex flex-col items-center">
+                  <span className="text-base uppercase tracking-[0.22em] text-white/65 font-semibold">
                     Room Code
                   </span>
-                  <div className="mt-1 font-[family-name:var(--font-display)] text-5xl font-extrabold tracking-[0.28em] gold-text">
+                  <div className="mt-1 font-[family-name:var(--font-display)] text-7xl xl:text-8xl font-extrabold tracking-[0.24em] gold-text leading-none">
                     {game.roomCode}
                   </div>
                 </div>
 
-                <div className="mt-4 px-4 py-2 rounded-xl bg-white/6 border border-white/10 text-xs text-[#3CE6C8] font-mono break-all">
+                <div className="mt-5 px-5 py-2.5 rounded-2xl bg-white/8 border border-white/15 text-lg xl:text-xl text-[#3CE6C8] font-mono font-bold break-all">
                   {joinUrl}
                 </div>
-                <p className="mt-2.5 text-xs text-white/50">
-                  Make sure phones are connected to the same home Wi-Fi
+                <p className="mt-3 text-base text-white/65">
+                  Connect phones to home Wi-Fi &amp; point your camera at the QR code
                 </p>
               </div>
 
-              {/* Right: Players + Deck & Game Settings */}
-              <div className="lg:col-span-7 flex flex-col gap-6">
-                {/* Connected Players */}
-                <div className="glass-panel rounded-3xl p-6">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-2.5">
-                      <Users className="w-5 h-5 text-[#F5C451]" />
-                      <h2 className="font-[family-name:var(--font-display)] text-xl font-bold text-[#FFF7E8]">
+              {/* Right: Guests & Big Start Button */}
+              <div className="lg:col-span-7 flex flex-col justify-between gap-6">
+                <div className="glass-panel rounded-3xl p-8 flex-1 flex flex-col">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                    <div className="flex items-center gap-3">
+                      <Users className="w-8 h-8 text-[#F5C451]" />
+                      <h2 className="font-[family-name:var(--font-display)] text-3xl lg:text-4xl font-bold text-[#FFF7E8]">
                         Party Guests ({game.players.length}/12)
                       </h2>
                     </div>
-                    <span className="text-xs font-semibold px-3 py-1 rounded-full bg-white/8 text-white/70">
+                    <span className="text-base lg:text-lg font-bold px-4 py-1.5 rounded-full bg-[#F5C451]/15 border border-[#F5C451]/35 text-[#FFE49B]">
                       {game.players.length < 3
                         ? `Need ${3 - game.players.length} more to start`
                         : game.players.length === 3
-                        ? '3-Player Mode (2 decoys each)'
+                        ? '3-Player Mode Ready!'
                         : game.players.length >= 7
                         ? 'Odyssey Party Mode (2 votes)'
-                        : 'Classic Mode Ready!'}
+                        : 'Ready to Celebrate!'}
                     </span>
                   </div>
 
                   {game.players.length === 0 ? (
-                    <div className="py-10 text-center border border-dashed border-white/15 rounded-2xl">
-                      <p className="text-base text-white/65">
+                    <div className="flex-1 min-h-[260px] flex flex-col items-center justify-center text-center border-2 border-dashed border-white/15 rounded-3xl p-8">
+                      <p className="text-2xl lg:text-3xl font-bold text-white/80">
                         Waiting for friends to scan the QR code...
                       </p>
-                      <p className="text-xs text-white/40 mt-1">
-                        3 to 12 players can join from their own phones
+                      <p className="text-lg lg:text-xl text-white/55 mt-3">
+                        All {totalCards} cards loaded · First to 30 points wins
                       </p>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                       <AnimatePresence>
                         {game.players.map((p) => {
                           const av = getAvatar(p.avatarId);
@@ -324,31 +313,31 @@ export const HostPage: React.FC = () => {
                               initial={{ scale: 0.7, opacity: 0 }}
                               animate={{ scale: 1, opacity: 1 }}
                               exit={{ scale: 0.7, opacity: 0 }}
-                              className="group relative flex items-center gap-3 p-3 rounded-2xl bg-white/7 border border-white/12"
+                              className="group relative flex items-center gap-3.5 p-4 rounded-2xl bg-white/8 border border-white/15"
                             >
                               <div
-                                className="w-10 h-10 rounded-full flex items-center justify-center text-xl shrink-0 border"
+                                className="w-14 h-14 rounded-full flex items-center justify-center text-3xl shrink-0 border-2"
                                 style={{
-                                  backgroundColor: `${p.color}22`,
-                                  borderColor: `${p.color}99`,
+                                  backgroundColor: `${p.color}25`,
+                                  borderColor: p.color,
                                 }}
                               >
                                 {av.emoji}
                               </div>
                               <div className="min-w-0 flex-1">
-                                <div className="font-bold text-sm truncate text-[#FFF7E8]">
+                                <div className="font-extrabold text-xl truncate text-[#FFF7E8]">
                                   {p.name}
                                 </div>
-                                <div className="text-[11px] text-emerald-300/80 font-medium">
+                                <div className="text-sm text-emerald-300 font-semibold">
                                   {p.connected ? 'Ready' : 'Reconnecting...'}
                                 </div>
                               </div>
                               <button
                                 onClick={() => handleKick(p.id)}
-                                className="opacity-0 group-hover:opacity-100 w-6 h-6 rounded-full bg-white/10 hover:bg-rose-500/80 flex items-center justify-center transition-all cursor-pointer"
+                                className="opacity-0 group-hover:opacity-100 w-8 h-8 rounded-full bg-white/15 hover:bg-rose-500/80 flex items-center justify-center transition-all cursor-pointer"
                                 title="Remove player"
                               >
-                                <X className="w-3.5 h-3.5" />
+                                <X className="w-4 h-4" />
                               </button>
                             </motion.div>
                           );
@@ -356,70 +345,20 @@ export const HostPage: React.FC = () => {
                       </AnimatePresence>
                     </div>
                   )}
-                </div>
 
-                {/* Deck Selection & Target Score */}
-                <div className="glass-panel rounded-3xl p-6 grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
-                  <div className="sm:col-span-7">
-                    <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#FFE49B]/80 mb-3">
-                      Active Card Decks
-                    </div>
-                    <div className="flex flex-wrap gap-3">
-                      {(netInfo?.decks ?? []).map((deck) => {
-                        const selected = game.settings.selectedDeckIds.includes(deck.id);
-                        return (
-                          <button
-                            key={deck.id}
-                            onClick={() => handleToggleDeck(deck.id)}
-                            className={`flex items-center gap-3 p-2.5 pr-4 rounded-2xl border transition-all cursor-pointer text-left ${
-                              selected
-                                ? 'bg-[#F5C451]/15 border-[#F5C451] shadow-[0_0_20px_rgba(245,196,81,0.2)]'
-                                : 'bg-white/5 border-white/12 opacity-60 hover:opacity-90'
-                            }`}
-                          >
-                            {deck.coverUrl && (
-                              <img
-                                src={deck.coverUrl}
-                                alt={deck.name}
-                                className="w-10 h-14 object-cover rounded-lg border border-white/20"
-                              />
-                            )}
-                            <div>
-                              <div className="text-sm font-bold text-[#FFF7E8]">{deck.name}</div>
-                              <div className="text-xs text-[#FFE49B]/80">
-                                {deck.cardCount} illustrated cards
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="sm:col-span-5">
-                    <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#FFE49B]/80 mb-3">
-                      Winning Score
-                    </div>
-                    <div className="flex gap-2">
-                      {[15, 20, 30].map((pts) => (
-                        <button
-                          key={pts}
-                          onClick={() => handleTargetScore(pts)}
-                          className={`flex-1 py-2.5 rounded-xl font-bold text-sm border cursor-pointer transition-all ${
-                            game.settings.targetScore === pts
-                              ? 'bg-[#F5C451] text-[#141026] border-[#FFE49B]'
-                              : 'bg-white/6 text-white/75 border-white/12 hover:bg-white/12'
-                          }`}
-                        >
-                          {pts} pts
-                        </button>
-                      ))}
-                    </div>
+                  <div className="mt-6 pt-5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-base lg:text-lg text-white/65">
+                    <span>
+                      🃏 All decks active (<strong className="text-[#FFE49B]">{totalCards}</strong>{' '}
+                      cards)
+                    </span>
+                    <span>
+                      🏆 First to <strong className="text-[#FFE49B]">30 points</strong> wins
+                    </span>
                   </div>
                 </div>
 
                 {error && (
-                  <div className="px-4 py-3 rounded-2xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-sm font-medium">
+                  <div className="px-5 py-4 rounded-2xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-lg font-semibold">
                     {error}
                   </div>
                 )}
@@ -427,9 +366,9 @@ export const HostPage: React.FC = () => {
                 <button
                   onClick={handleStartGame}
                   disabled={game.players.length < 3}
-                  className="w-full py-4.5 px-8 rounded-2xl font-[family-name:var(--font-display)] text-xl font-extrabold tracking-wider gold-button disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-3 cursor-pointer transition-transform active:scale-[0.99]"
+                  className="w-full py-6 px-10 rounded-3xl font-[family-name:var(--font-display)] text-2xl lg:text-3xl font-extrabold tracking-wider gold-button disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-4 cursor-pointer transition-transform active:scale-[0.99]"
                 >
-                  <Play className="w-5 h-5 fill-current" />
+                  <Play className="w-7 h-7 fill-current" />
                   START CELEBRATION
                 </button>
               </div>
@@ -443,18 +382,18 @@ export const HostPage: React.FC = () => {
               initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.96 }}
-              className="flex flex-col items-center text-center gap-7"
+              className="flex flex-col items-center text-center gap-8"
             >
-              <div className="flex items-center gap-3 px-5 py-2 rounded-full bg-[#F5C451]/15 border border-[#F5C451]/40 text-[#FFE49B] text-sm font-bold uppercase tracking-[0.2em]">
-                <Crown className="w-4 h-4" />
+              <div className="flex items-center gap-3 px-6 py-2.5 rounded-full bg-[#F5C451]/18 border border-[#F5C451]/45 text-[#FFE49B] text-lg font-bold uppercase tracking-[0.2em]">
+                <Crown className="w-5 h-5" />
                 Round {game.roundNumber} Storyteller
               </div>
 
-              <div className="flex flex-col items-center gap-3">
+              <div className="flex flex-col items-center gap-4">
                 <motion.div
-                  animate={{ y: [0, -6, 0] }}
+                  animate={{ y: [0, -8, 0] }}
                   transition={{ repeat: Infinity, duration: 3, ease: 'easeInOut' }}
-                  className="w-24 h-24 rounded-full flex items-center justify-center text-5xl border-2 shadow-[0_0_45px_rgba(245,196,81,0.35)]"
+                  className="w-28 h-28 rounded-full flex items-center justify-center text-6xl border-3 shadow-[0_0_50px_rgba(245,196,81,0.4)]"
                   style={{
                     backgroundColor: `${storyteller.color}25`,
                     borderColor: storyteller.color,
@@ -462,10 +401,10 @@ export const HostPage: React.FC = () => {
                 >
                   {storytellerAvatar.emoji}
                 </motion.div>
-                <h1 className="font-[family-name:var(--font-display)] text-4xl sm:text-5xl font-extrabold gold-text">
+                <h1 className="font-[family-name:var(--font-display)] text-5xl sm:text-6xl xl:text-7xl font-extrabold gold-text">
                   {storyteller.name}&apos;s Turn
                 </h1>
-                <p className="text-lg text-[#FFF7E8]/75 max-w-xl">
+                <p className="text-2xl lg:text-3xl text-[#FFF7E8]/85 max-w-3xl">
                   <strong>{storyteller.name}</strong> is picking a secret card and crafting a clue
                   on their phone...
                 </p>
@@ -474,12 +413,12 @@ export const HostPage: React.FC = () => {
               <motion.div
                 animate={{ rotate: [-2, 2, -2] }}
                 transition={{ repeat: Infinity, duration: 4.5, ease: 'easeInOut' }}
-                className="w-44"
+                className="w-48"
               >
                 <CardBack label="Choosing Clue..." />
               </motion.div>
 
-              <div className="w-full max-w-3xl mt-2">
+              <div className="w-full max-w-4xl mt-2">
                 <ScoreTrack
                   players={game.players}
                   targetScore={game.settings.targetScore}
@@ -496,22 +435,22 @@ export const HostPage: React.FC = () => {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -16 }}
-              className="flex flex-col items-center text-center gap-8"
+              className="flex flex-col items-center text-center gap-9"
             >
               {/* Prominent Clue Banner */}
-              <div className="glass-panel rounded-3xl px-8 sm:px-14 py-7 max-w-4xl w-full border-[#F5C451]/45 shadow-[0_0_50px_rgba(245,196,81,0.16)]">
-                <div className="text-xs font-bold uppercase tracking-[0.24em] text-[#FFE49B]/75 mb-2">
+              <div className="glass-panel rounded-3xl px-10 sm:px-16 py-9 max-w-5xl w-full border-[#F5C451]/50 shadow-[0_0_60px_rgba(245,196,81,0.18)]">
+                <div className="text-base lg:text-lg font-bold uppercase tracking-[0.24em] text-[#FFE49B]/85 mb-3">
                   {storyteller.name}&apos;s Clue
                 </div>
-                <div className="font-[family-name:var(--font-serif)] italic text-3xl sm:text-5xl font-bold text-[#FFF7E8] flex items-center justify-center gap-3">
-                  {game.spokenAloud && <Mic className="w-8 h-8 text-[#FF5D9E] shrink-0" />}
+                <div className="font-[family-name:var(--font-serif)] italic text-4xl sm:text-6xl xl:text-7xl font-bold text-[#FFF7E8] flex items-center justify-center gap-4">
+                  {game.spokenAloud && <Mic className="w-10 h-10 text-[#FF5D9E] shrink-0" />}
                   <span>
                     {game.spokenAloud ? 'Listen to the Storyteller!' : `“${game.clue}”`}
                   </span>
                 </div>
               </div>
 
-              <p className="text-lg text-[#FFF7E8]/80">
+              <p className="text-2xl lg:text-3xl text-[#FFF7E8]/85">
                 Everyone else: choose{' '}
                 <strong className="text-[#FFE49B]">
                   {game.decoysRequiredPerPlayer}{' '}
@@ -520,8 +459,8 @@ export const HostPage: React.FC = () => {
                 from your phone that best matches the clue!
               </p>
 
-              {/* Player submission cards / checkmarks */}
-              <div className="flex flex-wrap items-center justify-center gap-5 max-w-5xl">
+              {/* Player submission checkmarks */}
+              <div className="flex flex-wrap items-center justify-center gap-6 max-w-6xl">
                 {game.players.map((p) => {
                   const isST = p.id === game.storytellerId;
                   const isReady = isST || game.readyPlayerIds.includes(p.id);
@@ -529,18 +468,18 @@ export const HostPage: React.FC = () => {
                   return (
                     <motion.div
                       key={p.id}
-                      animate={{ scale: isReady ? 1 : 0.95, opacity: isReady ? 1 : 0.6 }}
-                      className={`flex flex-col items-center gap-2.5 p-4 rounded-2xl border w-36 ${
+                      animate={{ scale: isReady ? 1 : 0.95, opacity: isReady ? 1 : 0.65 }}
+                      className={`flex flex-col items-center gap-3 p-5 rounded-3xl border-2 w-44 ${
                         isReady
-                          ? 'bg-[#F5C451]/15 border-[#F5C451]/60'
-                          : 'bg-white/5 border-white/12'
+                          ? 'bg-[#F5C451]/18 border-[#F5C451]/70'
+                          : 'bg-white/6 border-white/15'
                       }`}
                     >
                       <div className="relative">
                         <div
-                          className="w-12 h-12 rounded-full flex items-center justify-center text-2xl border"
+                          className="w-16 h-16 rounded-full flex items-center justify-center text-3xl border-2"
                           style={{
-                            backgroundColor: `${p.color}22`,
+                            backgroundColor: `${p.color}25`,
                             borderColor: p.color,
                           }}
                         >
@@ -550,14 +489,14 @@ export const HostPage: React.FC = () => {
                           <motion.div
                             initial={{ scale: 0 }}
                             animate={{ scale: 1 }}
-                            className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-400 text-[#0B0D1D] flex items-center justify-center shadow"
+                            className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-emerald-400 text-[#0B0D1D] flex items-center justify-center shadow"
                           >
-                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                            <Check className="w-4 h-4 stroke-[3]" />
                           </motion.div>
                         )}
                       </div>
-                      <span className="text-sm font-bold truncate w-full">{p.name}</span>
-                      <span className="text-[11px] font-semibold text-[#FFE49B]/80">
+                      <span className="text-lg font-extrabold truncate w-full">{p.name}</span>
+                      <span className="text-sm font-bold text-[#FFE49B]">
                         {isST ? 'Storyteller' : isReady ? 'Card Locked!' : 'Picking...'}
                       </span>
                     </motion.div>
@@ -574,22 +513,22 @@ export const HostPage: React.FC = () => {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="flex flex-col gap-5"
+              className="flex flex-col gap-6"
             >
               {/* Clue & Outcome Header */}
-              <div className="flex flex-col md:flex-row items-center justify-between gap-4 glass-panel rounded-2xl px-6 py-4">
+              <div className="flex flex-col md:flex-row items-center justify-between gap-5 glass-panel rounded-3xl px-8 py-5">
                 <div className="text-center md:text-left">
-                  <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#FFE49B]/75">
+                  <div className="text-sm font-bold uppercase tracking-[0.22em] text-[#FFE49B]/80">
                     {storyteller?.name}&apos;s Clue
                   </div>
-                  <div className="font-[family-name:var(--font-serif)] italic text-2xl sm:text-3xl font-bold text-[#FFF7E8]">
+                  <div className="font-[family-name:var(--font-serif)] italic text-3xl sm:text-4xl lg:text-5xl font-bold text-[#FFF7E8]">
                     {game.spokenAloud ? 'Spoken Aloud Clue' : `“${game.clue}”`}
                   </div>
                 </div>
 
                 {game.phase === 'VOTING' ? (
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-semibold text-[#FFF7E8]/80">
+                  <div className="flex items-center gap-4">
+                    <span className="text-xl font-bold text-[#FFF7E8]/85">
                       Votes Cast:{' '}
                       <strong className="text-[#FFE49B]">
                         {game.readyPlayerIds.length} / {game.players.length - 1}
@@ -605,7 +544,7 @@ export const HostPage: React.FC = () => {
                             <div
                               key={p.id}
                               title={`${p.name}${voted ? ' (Voted)' : ' (Thinking)'}`}
-                              className={`w-9 h-9 rounded-full flex items-center justify-center text-base border-2 transition-all ${
+                              className={`w-12 h-12 rounded-full flex items-center justify-center text-xl border-2 transition-all ${
                                 voted
                                   ? 'scale-105 opacity-100 ring-2 ring-emerald-400'
                                   : 'opacity-35 grayscale'
@@ -622,9 +561,9 @@ export const HostPage: React.FC = () => {
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-wrap items-center justify-end gap-5">
                     <div className="text-right">
-                      <div className="text-xs font-bold uppercase tracking-widest text-[#3CE6C8]">
+                      <div className="text-xl lg:text-2xl font-extrabold text-[#3CE6C8]">
                         {game.lastRoundSummary?.outcome === 'SOME_GUESSED' &&
                           '✨ Perfect Balance!'}
                         {game.lastRoundSummary?.outcome === 'ALL_GUESSED' &&
@@ -632,7 +571,7 @@ export const HostPage: React.FC = () => {
                         {game.lastRoundSummary?.outcome === 'NONE_GUESSED' &&
                           '🌫️ Too Mysterious — Nobody Guessed!'}
                       </div>
-                      <div className="text-xs text-white/65">
+                      <div className="text-base text-white/75">
                         {game.lastRoundSummary?.outcome === 'SOME_GUESSED'
                           ? 'Storyteller & correct guessers earn +3 pts'
                           : 'Storyteller gets 0 · Everyone else gets +2 pts'}
@@ -640,7 +579,7 @@ export const HostPage: React.FC = () => {
                     </div>
                     <button
                       onClick={handleNextRound}
-                      className="px-6 py-3 rounded-xl font-bold text-sm gold-button cursor-pointer whitespace-nowrap"
+                      className="px-8 py-4 rounded-2xl font-extrabold text-xl gold-button cursor-pointer whitespace-nowrap"
                     >
                       Next Round →
                     </button>
@@ -649,7 +588,7 @@ export const HostPage: React.FC = () => {
               </div>
 
               {/* Card Gallery Grid */}
-              <div className={`grid ${cardGridCols} gap-4 lg:gap-5 items-start`}>
+              <div className={`grid ${cardGridCols} gap-5 lg:gap-6 items-start`}>
                 {game.tableCards.map((tc, i) => {
                   const isReveal = game.phase === 'REVEAL_SCORING';
                   const owner = isReveal
@@ -668,7 +607,7 @@ export const HostPage: React.FC = () => {
                       initial={{ rotateY: 90, opacity: 0, y: 18 }}
                       animate={{ rotateY: 0, opacity: 1, y: 0 }}
                       transition={{ duration: 0.5, delay: i * 0.1 }}
-                      className="flex flex-col items-center gap-2.5"
+                      className="flex flex-col items-center gap-3"
                     >
                       <div
                         className={`relative w-full aspect-[2/3] rounded-2xl overflow-hidden transition-all duration-500 ${
@@ -684,7 +623,7 @@ export const HostPage: React.FC = () => {
                         />
 
                         {/* Numbered Gold Medallion */}
-                        <div className="absolute top-2.5 left-2.5 w-9 h-9 rounded-full bg-[#0B0D1D]/85 border-2 border-[#F5C451] flex items-center justify-center font-[family-name:var(--font-display)] text-lg font-extrabold text-[#FFE49B] shadow-lg">
+                        <div className="absolute top-3 left-3 w-12 h-12 rounded-full bg-[#0B0D1D]/90 border-2 border-[#F5C451] flex items-center justify-center font-[family-name:var(--font-display)] text-2xl font-extrabold text-[#FFE49B] shadow-lg">
                           {tc.slotIndex + 1}
                         </div>
 
@@ -693,16 +632,16 @@ export const HostPage: React.FC = () => {
                           <motion.div
                             initial={{ y: -20, opacity: 0 }}
                             animate={{ y: 0, opacity: 1 }}
-                            className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-[#F5C451] text-[#141026] text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1 shadow-lg"
+                            className="absolute top-3 right-3 px-3 py-1.5 rounded-full bg-[#F5C451] text-[#141026] text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 shadow-lg"
                           >
-                            <Crown className="w-3.5 h-3.5" />
+                            <Crown className="w-4 h-4" />
                             True Card
                           </motion.div>
                         )}
 
                         {/* Vote Tokens Overlay on Reveal */}
                         {isReveal && voters.length > 0 && (
-                          <div className="absolute bottom-2.5 inset-x-2.5 flex flex-wrap justify-center gap-1.5">
+                          <div className="absolute bottom-3 inset-x-3 flex flex-wrap justify-center gap-1.5">
                             {voters.map((voter) => {
                               if (!voter) return null;
                               const vAv = getAvatar(voter.avatarId);
@@ -712,11 +651,11 @@ export const HostPage: React.FC = () => {
                                   initial={{ scale: 0, y: 16 }}
                                   animate={{ scale: 1, y: 0 }}
                                   transition={{ type: 'spring', stiffness: 260, damping: 18 }}
-                                  className="px-2 py-1 rounded-full bg-[#0B0D1D]/90 border text-xs font-bold flex items-center gap-1 shadow-lg"
+                                  className="px-2.5 py-1 rounded-full bg-[#0B0D1D]/92 border-2 text-sm font-bold flex items-center gap-1.5 shadow-lg"
                                   style={{ borderColor: voter.color }}
                                 >
                                   <span>{vAv.emoji}</span>
-                                  <span className="max-w-[72px] truncate">{voter.name}</span>
+                                  <span className="max-w-[90px] truncate">{voter.name}</span>
                                 </motion.div>
                               );
                             })}
@@ -729,10 +668,10 @@ export const HostPage: React.FC = () => {
                         <motion.div
                           initial={{ opacity: 0, y: 6 }}
                           animate={{ opacity: 1, y: 0 }}
-                          className="flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-white/8 border border-white/12"
+                          className="flex items-center gap-2 text-base font-bold px-4 py-1.5 rounded-full bg-white/10 border border-white/15"
                         >
                           <span>{ownerAv.emoji}</span>
-                          <span className="truncate max-w-[120px]">{owner.name}</span>
+                          <span className="truncate max-w-[140px]">{owner.name}</span>
                           {!tc.isStorytellerCard && voters.length > 0 && (
                             <span className="text-emerald-300 font-extrabold">
                               +{Math.min(3, voters.length)}
@@ -763,17 +702,17 @@ export const HostPage: React.FC = () => {
               key="gameover"
               initial={{ opacity: 0, scale: 0.92 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="flex flex-col items-center text-center gap-7 max-w-3xl mx-auto w-full"
+              className="flex flex-col items-center text-center gap-8 max-w-4xl mx-auto w-full"
             >
-              <div className="w-20 h-20 rounded-full bg-[#F5C451]/20 border-2 border-[#F5C451] flex items-center justify-center shadow-[0_0_50px_rgba(245,196,81,0.5)]">
-                <Trophy className="w-10 h-10 text-[#FFE49B]" />
+              <div className="w-24 h-24 rounded-full bg-[#F5C451]/20 border-2 border-[#F5C451] flex items-center justify-center shadow-[0_0_60px_rgba(245,196,81,0.55)]">
+                <Trophy className="w-12 h-12 text-[#FFE49B]" />
               </div>
 
               <div>
-                <div className="text-xs font-bold uppercase tracking-[0.28em] text-[#FFE49B]/80">
+                <div className="text-lg font-bold uppercase tracking-[0.28em] text-[#FFE49B]/85">
                   Dixit 2027 Champion
                 </div>
-                <h1 className="mt-2 font-[family-name:var(--font-display)] text-5xl sm:text-6xl font-extrabold gold-text">
+                <h1 className="mt-2 font-[family-name:var(--font-display)] text-6xl sm:text-7xl xl:text-8xl font-extrabold gold-text">
                   {game.players
                     .filter((p) => game.winnerIds.includes(p.id))
                     .map((p) => p.name)
@@ -786,19 +725,19 @@ export const HostPage: React.FC = () => {
                 targetScore={game.settings.targetScore}
               />
 
-              <div className="flex flex-wrap items-center justify-center gap-4 mt-2">
+              <div className="flex flex-wrap items-center justify-center gap-5 mt-2">
                 <button
                   onClick={handleStartGame}
-                  className="px-8 py-4 rounded-2xl font-bold text-base gold-button flex items-center gap-2 cursor-pointer"
+                  className="px-10 py-5 rounded-2xl font-extrabold text-xl gold-button flex items-center gap-3 cursor-pointer"
                 >
-                  <Play className="w-5 h-5 fill-current" />
+                  <Play className="w-6 h-6 fill-current" />
                   Play Again
                 </button>
                 <button
                   onClick={handleReturnToLobby}
-                  className="px-7 py-4 rounded-2xl font-bold text-base bg-white/10 hover:bg-white/16 border border-white/15 flex items-center gap-2 cursor-pointer"
+                  className="px-9 py-5 rounded-2xl font-bold text-xl bg-white/10 hover:bg-white/18 border border-white/15 flex items-center gap-3 cursor-pointer"
                 >
-                  <RotateCcw className="w-4 h-4" />
+                  <RotateCcw className="w-5 h-5" />
                   Back to Lobby
                 </button>
               </div>

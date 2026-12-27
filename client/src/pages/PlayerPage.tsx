@@ -49,6 +49,13 @@ export const PlayerPage: React.FC = () => {
   const [selectedVoteSlots, setSelectedVoteSlots] = useState<number[]>([]);
   const [zoomCard, setZoomCard] = useState<Card | null>(null);
 
+  const sessionRef = React.useRef<{ roomCode: string; playerId: string } | null>(null);
+  useEffect(() => {
+    if (playerId && roomCode) {
+      sessionRef.current = { roomCode, playerId };
+    }
+  }, [playerId, roomCode]);
+
   useEffect(() => {
     const socket = getSocket();
 
@@ -59,44 +66,115 @@ export const PlayerPage: React.FC = () => {
       setPriv(pState);
     };
 
+    const syncNow = () => {
+      const active = sessionRef.current;
+      if (active) {
+        socket.emit(
+          'player:sync',
+          { roomCode: active.roomCode, playerId: active.playerId },
+          (res: {
+            ok: boolean;
+            publicState?: PublicGameState;
+            privateState?: PlayerPrivateState;
+          }) => {
+            if (res?.ok) {
+              if (res.publicState) setGame(res.publicState);
+              if (res.privateState) setPriv(res.privateState);
+            }
+          }
+        );
+        return;
+      }
+
+      // Otherwise attempt automatic reconnect from localStorage
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (raw) {
+        try {
+          const saved = JSON.parse(raw) as SavedSession;
+          const targetCode = (urlCode || saved.roomCode || '').toUpperCase();
+          if (saved.playerId && saved.roomCode === targetCode) {
+            setRoomCode(saved.roomCode);
+            setName(saved.name);
+            setAvatarId(saved.avatarId);
+            socket.emit(
+              'player:join',
+              {
+                roomCode: saved.roomCode,
+                name: saved.name,
+                avatarId: saved.avatarId,
+                playerId: saved.playerId,
+              },
+              (res: {
+                ok: boolean;
+                playerId?: string;
+                publicState?: PublicGameState;
+                privateState?: PlayerPrivateState;
+              }) => {
+                if (res?.ok && res.playerId) {
+                  setPlayerId(res.playerId);
+                  if (res.publicState) setGame(res.publicState);
+                  if (res.privateState) setPriv(res.privateState);
+                }
+              }
+            );
+          }
+        } catch {
+          // ignore invalid saved session
+        }
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncNow();
+      }
+    };
+
     socket.on('game:state', onGameState);
     socket.on('player:private', onPrivateState);
+    socket.on('connect', syncNow);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
-    // Attempt automatic reconnect if phone refreshed or woke up
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (raw) {
-      try {
-        const saved = JSON.parse(raw) as SavedSession;
-        const targetCode = (urlCode || saved.roomCode || '').toUpperCase();
-        if (saved.playerId && saved.roomCode === targetCode) {
-          setRoomCode(saved.roomCode);
-          setName(saved.name);
-          setAvatarId(saved.avatarId);
-          socket.emit(
-            'player:join',
-            {
-              roomCode: saved.roomCode,
-              name: saved.name,
-              avatarId: saved.avatarId,
-              playerId: saved.playerId,
-            },
-            (res: { ok: boolean; playerId?: string }) => {
-              if (res?.ok && res.playerId) {
-                setPlayerId(res.playerId);
-              }
-            }
-          );
-        }
-      } catch {
-        // ignore invalid saved session
-      }
+    if (socket.connected) {
+      syncNow();
     }
 
     return () => {
       socket.off('game:state', onGameState);
       socket.off('player:private', onPrivateState);
+      socket.off('connect', syncNow);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [urlCode]);
+
+  // Safety guard: if game is active and this player's hand hasn't arrived yet, pull it immediately
+  useEffect(() => {
+    if (
+      game &&
+      playerId &&
+      (game.phase === 'STORYTELLER_CLUE' ||
+        game.phase === 'DECOY_SUBMISSION' ||
+        game.phase === 'VOTING') &&
+      (!priv ||
+        (priv.hand.length === 0 &&
+          (game.phase === 'STORYTELLER_CLUE' || game.phase === 'DECOY_SUBMISSION')))
+    ) {
+      getSocket().emit(
+        'player:sync',
+        { roomCode: game.roomCode, playerId },
+        (res: {
+          ok: boolean;
+          publicState?: PublicGameState;
+          privateState?: PlayerPrivateState;
+        }) => {
+          if (res?.ok) {
+            if (res.publicState) setGame(res.publicState);
+            if (res.privateState) setPriv(res.privateState);
+          }
+        }
+      );
+    }
+  }, [game?.phase, game?.roundNumber, game?.roomCode, playerId, priv]);
 
   // Reset per-phase local UI selections cleanly
   useEffect(() => {
@@ -121,11 +199,19 @@ export const PlayerPage: React.FC = () => {
     getSocket().emit(
       'player:join',
       { roomCode: cleanedCode, name: cleanedName, avatarId },
-      (res: { ok: boolean; playerId?: string; error?: string }) => {
+      (res: {
+        ok: boolean;
+        playerId?: string;
+        publicState?: PublicGameState;
+        privateState?: PlayerPrivateState;
+        error?: string;
+      }) => {
         setJoining(false);
         if (res?.ok && res.playerId) {
           setPlayerId(res.playerId);
           setRoomCode(cleanedCode);
+          if (res.publicState) setGame(res.publicState);
+          if (res.privateState) setPriv(res.privateState);
           sound.playJoin();
           localStorage.setItem(
             SESSION_KEY,
@@ -718,7 +804,9 @@ export const PlayerPage: React.FC = () => {
                       <img
                         src={card.imageUrl}
                         alt="Card in hand"
-                        className="w-full h-full object-cover"
+                        loading="eager"
+                        decoding="async"
+                        className="w-full h-full object-cover bg-[#1C1742]"
                       />
                       <button
                         type="button"

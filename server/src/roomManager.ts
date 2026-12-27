@@ -152,7 +152,10 @@ export class RoomManager {
     const room = this.getRoom(code);
     if (!room) throw new Error('Room not found.');
     this.deckLibrary.reload();
-    const cards = this.deckLibrary.getCardsForDecks(room.state.settings.selectedDeckIds);
+    const allDeckIds = this.deckLibrary.getDefaultDeckIds();
+    room.state.settings.selectedDeckIds = allDeckIds;
+    room.state.settings.targetScore = 30;
+    const cards = this.deckLibrary.getCardsForDecks(allDeckIds);
     startGame(room.state, cards);
     return room;
   }

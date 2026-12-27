@@ -163,7 +163,14 @@ io.on('connection', (socket) => {
     'player:join',
     (
       payload: { roomCode: string; name: string; avatarId?: string; playerId?: string },
-      callback?: (res: { ok: boolean; playerId?: string; reconnected?: boolean; error?: string }) => void
+      callback?: (res: {
+        ok: boolean;
+        playerId?: string;
+        reconnected?: boolean;
+        publicState?: ReturnType<RoomManager['getPublicState']>;
+        privateState?: ReturnType<RoomManager['getPrivateState']>;
+        error?: string;
+      }) => void
     ) => {
       try {
         const { room, playerId, reconnected } = roomManager.joinPlayer(
@@ -174,8 +181,46 @@ io.on('connection', (socket) => {
           payload.playerId
         );
         socket.join(`room:${room.code}`);
+        const publicState = roomManager.getPublicState(room);
+        const privateState = roomManager.getPrivateState(room, playerId);
         broadcastRoom(room);
-        callback?.({ ok: true, playerId, reconnected });
+        callback?.({ ok: true, playerId, reconnected, publicState, privateState });
+      } catch (err) {
+        callback?.({ ok: false, error: (err as Error).message });
+      }
+    }
+  );
+
+  socket.on(
+    'player:sync',
+    (
+      payload: { roomCode: string; playerId: string },
+      callback?: (res: {
+        ok: boolean;
+        publicState?: ReturnType<RoomManager['getPublicState']>;
+        privateState?: ReturnType<RoomManager['getPrivateState']>;
+        error?: string;
+      }) => void
+    ) => {
+      try {
+        const room = roomManager.getRoom(payload.roomCode);
+        if (!room) {
+          callback?.({ ok: false, error: 'Room not found.' });
+          return;
+        }
+        const player = room.state.players.find((p) => p.id === payload.playerId);
+        if (!player) {
+          callback?.({ ok: false, error: 'Player not found in room.' });
+          return;
+        }
+        player.connected = true;
+        room.playerSockets.set(player.id, socket.id);
+        socket.join(`room:${room.code}`);
+        const publicState = roomManager.getPublicState(room);
+        const privateState = roomManager.getPrivateState(room, player.id);
+        socket.emit('game:state', publicState);
+        socket.emit('player:private', privateState);
+        callback?.({ ok: true, publicState, privateState });
       } catch (err) {
         callback?.({ ok: false, error: (err as Error).message });
       }
