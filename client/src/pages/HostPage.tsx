@@ -39,6 +39,7 @@ export const HostPage: React.FC = () => {
   const [musicOn, setMusicOn] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [confirmLobby, setConfirmLobby] = useState(false);
+  const [revealStage, setRevealStage] = useState<'CARDS' | 'MAP'>('CARDS');
 
   const prevPlayerCount = useRef(0);
   const prevPhase = useRef<string | null>(null);
@@ -97,6 +98,7 @@ export const HostPage: React.FC = () => {
       if (game.phase === 'VOTING') {
         sound.playReveal();
       } else if (game.phase === 'REVEAL_SCORING') {
+        setRevealStage('CARDS');
         sound.playScore();
       } else if (game.phase === 'GAME_OVER') {
         sound.playVictory();
@@ -114,6 +116,32 @@ export const HostPage: React.FC = () => {
     }
     prevPhase.current = game.phase;
   }, [game]);
+
+  // Keyboard shortcut: Space or Enter advances from Revealed Cards -> Journey Map
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        game?.phase === 'REVEAL_SCORING' &&
+        revealStage === 'CARDS' &&
+        (e.key === 'Enter' || e.key === ' ')
+      ) {
+        e.preventDefault();
+        setRevealStage('MAP');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [game?.phase, revealStage]);
+
+  // When someone reaches 30, automatically crown the winner right after their character hops onto 30 on the Map!
+  useEffect(() => {
+    if (game?.phase === 'REVEAL_SCORING' && revealStage === 'MAP' && game.gameEndingSoon) {
+      const timer = window.setTimeout(() => {
+        getSocket().emit('host:nextRound', game.roomCode);
+      }, 4200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [game?.phase, game?.gameEndingSoon, game?.roomCode, revealStage]);
 
   const joinUrl = useMemo(() => {
     if (!game) return '';
@@ -578,147 +606,170 @@ export const HostPage: React.FC = () => {
                         })}
                     </div>
                   </div>
+                ) : revealStage === 'CARDS' ? (
+                  <button
+                    onClick={() => setRevealStage('MAP')}
+                    className="px-8 py-4 rounded-2xl font-extrabold text-xl lg:text-2xl gold-button cursor-pointer whitespace-nowrap flex items-center gap-2.5 shadow-lg transition-transform active:scale-98"
+                  >
+                    Show Journey Map →
+                  </button>
                 ) : (
-                  <div className="px-6 py-3 rounded-2xl bg-[#FFF2D6] border-2 border-[#F5A623] text-right">
-                    {game.gameEndingSoon ? (
-                      <div className="text-xl lg:text-2xl font-extrabold text-[#C86B11]">
-                        🏆 Destination Reached! Crowning Champion...
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-3">
-                        {nextStoryteller && <PlayerAvatar player={nextStoryteller} size="sm" />}
-                        <div className="text-left">
-                          <div className="text-xs font-extrabold uppercase tracking-wider text-[#E87A24]">
-                            Next Storyteller
-                          </div>
-                          <div className="text-lg lg:text-xl font-extrabold text-[#2B2142]">
-                            {nextStoryteller?.name}: pick a card to start Round{' '}
-                            {game.roundNumber + 1}!
+                  <div className="flex flex-wrap items-center justify-end gap-4">
+                    <button
+                      onClick={() => setRevealStage('CARDS')}
+                      className="px-5 py-3 rounded-2xl font-bold text-base bg-white hover:bg-[#FFF4E0] border-2 border-[#E7D8C0] text-[#4A3D66] cursor-pointer"
+                    >
+                      ← View Cards
+                    </button>
+                    <div className="px-6 py-3 rounded-2xl bg-[#FFF2D6] border-2 border-[#F5A623] text-right">
+                      {game.gameEndingSoon ? (
+                        <div className="text-xl lg:text-2xl font-extrabold text-[#C86B11]">
+                          🏆 Destination Reached! Crowning Champion...
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-3">
+                          {nextStoryteller && <PlayerAvatar player={nextStoryteller} size="sm" />}
+                          <div className="text-left">
+                            <div className="text-xs font-extrabold uppercase tracking-wider text-[#E87A24]">
+                              Next Storyteller
+                            </div>
+                            <div className="text-lg lg:text-xl font-extrabold text-[#2B2142]">
+                              {nextStoryteller?.name}: pick a card to start Round{' '}
+                              {game.roundNumber + 1}!
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
 
-              {/* Card Gallery Grid — SUPER CONSPICUOUS TRUE CARD, OWNERS, & GUESSERS */}
-              <div className={`grid ${cardGridCols} gap-6 items-start`}>
-                {game.tableCards.map((tc, i) => {
-                  const isReveal = game.phase === 'REVEAL_SCORING';
-                  const owner = isReveal
-                    ? game.players.find((p) => p.id === tc.ownerId)
-                    : null;
-                  const voters = isReveal
-                    ? (tc.voterIds ?? [])
-                        .map((vid) => game.players.find((p) => p.id === vid))
-                        .filter(Boolean)
-                    : [];
+              {/* STAGE 1 (VOTING or REVEAL CARDS): FULL-SCREEN LARGE CARD GALLERY */}
+              {(game.phase === 'VOTING' || revealStage === 'CARDS') && (
+                <div className={`grid ${cardGridCols} gap-6 lg:gap-8 items-start`}>
+                  {game.tableCards.map((tc, i) => {
+                    const isReveal = game.phase === 'REVEAL_SCORING';
+                    const owner = isReveal
+                      ? game.players.find((p) => p.id === tc.ownerId)
+                      : null;
+                    const voters = isReveal
+                      ? (tc.voterIds ?? [])
+                          .map((vid) => game.players.find((p) => p.id === vid))
+                          .filter(Boolean)
+                      : [];
 
-                  return (
-                    <motion.div
-                      key={tc.card.id}
-                      initial={{ rotateY: 90, opacity: 0, y: 18 }}
-                      animate={{ rotateY: 0, opacity: 1, y: 0 }}
-                      transition={{ duration: 0.45, delay: i * 0.08 }}
-                      className="flex flex-col items-center gap-3"
-                    >
-                      <div
-                        className={`relative w-full aspect-[2/3] rounded-3xl overflow-hidden transition-all duration-500 ${
-                          isReveal && tc.isStorytellerCard
-                            ? 'ring-[8px] ring-[#F5A623] shadow-[0_0_55px_rgba(245,166,35,0.85)] scale-[1.05] z-10'
-                            : isReveal
-                            ? 'card-frame opacity-90'
-                            : 'card-frame'
-                        }`}
+                    return (
+                      <motion.div
+                        key={tc.card.id}
+                        initial={{ rotateY: 90, opacity: 0, y: 18 }}
+                        animate={{ rotateY: 0, opacity: 1, y: 0 }}
+                        transition={{ duration: 0.45, delay: i * 0.08 }}
+                        className="flex flex-col items-center gap-3.5"
                       >
-                        <img
-                          src={tc.card.imageUrl}
-                          alt={`Card ${tc.slotIndex + 1}`}
-                          className="w-full h-full object-cover"
-                        />
-
-                        {/* Big Numbered Medallion */}
-                        <div className="absolute top-3 left-3 w-13 h-13 rounded-full bg-[#2B2142]/92 border-[3px] border-[#FFD54F] flex items-center justify-center font-[family-name:var(--font-display)] text-3xl font-bold text-[#FFE082] shadow-lg">
-                          {tc.slotIndex + 1}
-                        </div>
-
-                        {/* CONSPICUOUS TRUE CARD Banner */}
-                        {isReveal && tc.isStorytellerCard && (
-                          <motion.div
-                            initial={{ y: -24, opacity: 0 }}
-                            animate={{ y: 0, opacity: 1 }}
-                            className="absolute top-3 right-3 px-4 py-2 rounded-full bg-gradient-to-r from-[#FFB83F] to-[#F57C00] text-white text-base lg:text-lg font-extrabold uppercase tracking-wider flex items-center gap-1.5 shadow-xl border-2 border-white"
-                          >
-                            <Crown className="w-5 h-5 fill-current" />
-                            TRUE CARD
-                          </motion.div>
-                        )}
-
-                        {/* LARGE CONSPICUOUS GUESSER SELFIE TOKENS */}
-                        {isReveal && voters.length > 0 && (
-                          <div className="absolute bottom-3 inset-x-2 flex flex-wrap justify-center gap-2">
-                            {voters.map((voter) => {
-                              if (!voter) return null;
-                              return (
-                                <motion.div
-                                  key={voter.id}
-                                  initial={{ scale: 0, y: 16 }}
-                                  animate={{ scale: 1, y: 0 }}
-                                  transition={{ type: 'spring', stiffness: 260, damping: 18 }}
-                                  className="pl-1.5 pr-3.5 py-1 rounded-full bg-white/96 border-[3px] text-base lg:text-lg font-extrabold text-[#2B2142] flex items-center gap-2 shadow-xl"
-                                  style={{ borderColor: voter.color }}
-                                >
-                                  <PlayerAvatar player={voter} size="sm" />
-                                  <span className="max-w-[110px] truncate">{voter.name}</span>
-                                </motion.div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* LARGE CONSPICUOUS OWNER BADGE BELOW CARD */}
-                      {isReveal && owner && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          className={`flex items-center gap-2.5 pl-2 pr-4 py-1.5 rounded-full border-[3px] shadow-md ${
-                            tc.isStorytellerCard
-                              ? 'bg-[#FFF3D1] border-[#F5A623]'
-                              : 'bg-white border-[#E7D8C0]'
+                        <div
+                          className={`relative w-full aspect-[2/3] rounded-3xl overflow-hidden transition-all duration-500 ${
+                            isReveal && tc.isStorytellerCard
+                              ? 'ring-[8px] ring-[#F5A623] shadow-[0_0_60px_rgba(245,166,35,0.88)] scale-[1.05] z-10'
+                              : isReveal
+                              ? 'card-frame opacity-90'
+                              : 'card-frame'
                           }`}
                         >
-                          <PlayerAvatar player={owner} size="md" />
-                          <div className="text-left leading-tight">
-                            <div className="text-xs font-extrabold uppercase tracking-wider text-[#8A7BA6]">
-                              {tc.isStorytellerCard ? 'Storyteller' : 'Card by'}
-                            </div>
-                            <div className="text-xl lg:text-2xl font-extrabold text-[#2B2142] max-w-[150px] truncate">
-                              {owner.name}
-                            </div>
-                          </div>
-                          {!tc.isStorytellerCard && voters.length > 0 && (
-                            <span className="ml-1 px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-lg font-extrabold">
-                              +{Math.min(3, voters.length)}
-                            </span>
-                          )}
-                        </motion.div>
-                      )}
-                    </motion.div>
-                  );
-                })}
-              </div>
+                          <img
+                            src={tc.card.imageUrl}
+                            alt={`Card ${tc.slotIndex + 1}`}
+                            className="w-full h-full object-cover"
+                          />
 
-              {/* GIANT Winding 0 -> 30 Dixit Journey Map with Hopping Selfie Characters! */}
-              {game.phase === 'REVEAL_SCORING' && (
-                <ScoreTrack
-                  players={game.players}
-                  targetScore={game.settings.targetScore}
-                  deltas={game.lastRoundSummary?.deltas}
-                  storytellerId={game.storytellerId}
-                  roundKey={game.roundNumber}
-                />
+                          {/* Big Numbered Medallion */}
+                          <div className="absolute top-3 left-3 w-14 h-14 rounded-full bg-[#2B2142]/92 border-[3px] border-[#FFD54F] flex items-center justify-center font-[family-name:var(--font-display)] text-3xl font-bold text-[#FFE082] shadow-lg">
+                            {tc.slotIndex + 1}
+                          </div>
+
+                          {/* CONSPICUOUS TRUE CARD Banner */}
+                          {isReveal && tc.isStorytellerCard && (
+                            <motion.div
+                              initial={{ y: -24, opacity: 0 }}
+                              animate={{ y: 0, opacity: 1 }}
+                              className="absolute top-3 right-3 px-4 py-2 rounded-full bg-gradient-to-r from-[#FFB83F] to-[#F57C00] text-white text-lg font-extrabold uppercase tracking-wider flex items-center gap-1.5 shadow-xl border-2 border-white"
+                            >
+                              <Crown className="w-5 h-5 fill-current" />
+                              TRUE CARD
+                            </motion.div>
+                          )}
+
+                          {/* LARGE CONSPICUOUS GUESSER SELFIE TOKENS */}
+                          {isReveal && voters.length > 0 && (
+                            <div className="absolute bottom-3 inset-x-2 flex flex-wrap justify-center gap-2">
+                              {voters.map((voter) => {
+                                if (!voter) return null;
+                                return (
+                                  <motion.div
+                                    key={voter.id}
+                                    initial={{ scale: 0, y: 16 }}
+                                    animate={{ scale: 1, y: 0 }}
+                                    transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+                                    className="pl-1.5 pr-4 py-1 rounded-full bg-white/96 border-[3px] text-lg font-extrabold text-[#2B2142] flex items-center gap-2 shadow-xl"
+                                    style={{ borderColor: voter.color }}
+                                  >
+                                    <PlayerAvatar player={voter} size="md" />
+                                    <span className="max-w-[120px] truncate">{voter.name}</span>
+                                  </motion.div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* LARGE CONSPICUOUS OWNER BADGE BELOW CARD */}
+                        {isReveal && owner && (
+                          <motion.div
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            className={`flex items-center gap-3 pl-2 pr-5 py-2 rounded-full border-[3px] shadow-md ${
+                              tc.isStorytellerCard
+                                ? 'bg-[#FFF3D1] border-[#F5A623]'
+                                : 'bg-white border-[#E7D8C0]'
+                            }`}
+                          >
+                            <PlayerAvatar player={owner} size="md" />
+                            <div className="text-left leading-tight">
+                              <div className="text-xs font-extrabold uppercase tracking-wider text-[#8A7BA6]">
+                                {tc.isStorytellerCard ? 'Storyteller' : 'Card by'}
+                              </div>
+                              <div className="text-2xl font-extrabold text-[#2B2142] max-w-[160px] truncate">
+                                {owner.name}
+                              </div>
+                            </div>
+                            {!tc.isStorytellerCard && voters.length > 0 && (
+                              <span className="ml-1 px-3 py-0.5 rounded-full bg-emerald-500 text-white text-xl font-extrabold">
+                                +{Math.min(3, voters.length)}
+                              </span>
+                            )}
+                          </motion.div>
+                        )}
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* STAGE 2 (REVEAL MAP): FULL-SCREEN GIANT JOURNEY MAP WITH HOPPING AVATARS */}
+              {game.phase === 'REVEAL_SCORING' && revealStage === 'MAP' && (
+                <motion.div
+                  key="reveal-map"
+                  initial={{ opacity: 0, scale: 0.97 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                >
+                  <ScoreTrack
+                    players={game.players}
+                    targetScore={game.settings.targetScore}
+                    deltas={game.lastRoundSummary?.deltas}
+                    storytellerId={game.storytellerId}
+                    roundKey={game.roundNumber}
+                  />
+                </motion.div>
               )}
             </motion.div>
           )}

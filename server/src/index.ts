@@ -300,29 +300,13 @@ io.on('connection', (socket) => {
       callback?: (res: { ok: boolean; error?: string }) => void
     ) => {
       try {
-        const { room, shouldAutoEndGame } = roomManager.submitPlayerVote(
+        const { room } = roomManager.submitPlayerVote(
           payload.roomCode,
           payload.playerId,
           payload.slotIndices
         );
         broadcastRoom(room);
         callback?.({ ok: true });
-
-        // Auto-transition to Champion Podium once hopping animation finishes (no Next Round button needed!)
-        if (shouldAutoEndGame) {
-          const roomCode = room.code;
-          setTimeout(() => {
-            try {
-              const latest = roomManager.getRoom(roomCode);
-              if (latest && latest.state.phase === 'REVEAL_SCORING') {
-                roomManager.nextRound(roomCode);
-                broadcastRoom(latest);
-              }
-            } catch {
-              // ignore if host already reset
-            }
-          }, 4200);
-        }
       } catch (err) {
         callback?.({ ok: false, error: (err as Error).message });
       }
