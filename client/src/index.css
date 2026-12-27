@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", "Playfair Display", Georgia, serif;
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-midnight: #0B0D1D;
+  --color-velvet: #151432;
+  --color-champagne: #F5C451;
+  --color-champagne-light: #FFE49B;
+  --color-rose-glow: #FF5D9E;
+  --color-aurora: #3CE6C8;
+  --color-ivory: #FFF7E8;
+}
+
+@layer base {
+  html, body, #root {
+    min-height: 100%;
+    font-family: var(--font-sans);
+    background-color: #0B0D1D;
+    color: #FFF7E8;
+  }
+}
+
+.festive-bg {
+  background:
+    radial-gradient(ellipse 80% 60% at 15% 10%, rgba(245, 196, 81, 0.14), transparent 60%),
+    radial-gradient(ellipse 70% 55% at 88% 18%, rgba(255, 93, 158, 0.13), transparent 55%),
+    radial-gradient(ellipse 75% 65% at 50% 95%, rgba(60, 230, 200, 0.09), transparent 60%),
+    linear-gradient(160deg, #0A0C1B 0%, #141230 50%, #0E0B22 100%);
+}
+
+.gold-text {
+  background: linear-gradient(135deg, #FFF3C4 0%, #F5C451 45%, #E09E2C 75%, #FFE89E 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gold-button {
+  background: linear-gradient(135deg, #FFE28A 0%, #F5C451 50%, #D99626 100%);
+  color: #161026;
+  box-shadow: 0 8px 28px rgba(245, 196, 81, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.gold-button:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 10px 34px rgba(245, 196, 81, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.glass-panel {
+  background: rgba(21, 20, 50, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(245, 196, 81, 0.22);
+  box-shadow: 0 18px 50px rgba(4, 5, 15, 0.55);
+}
+
+.card-frame {
+  box-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(245, 196, 81, 0.32);
+}
+
+.card-frame-storyteller {
+  box-shadow:
+    0 0 36px rgba(245, 196, 81, 0.55),
+    0 16px 40px rgba(0, 0, 0, 0.65),
+    0 0 0 3px #F5C451;
+}
+
+/* Hide scrollbars cleanly on mobile card carousel */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

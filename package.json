@@ -1,0 +1,21 @@
+{
+  "name": "dixit-2027",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Dixit 2027 — A celebrative living-room TV + mobile QR-code party game inspired by Dixit.",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -n SERVER,CLIENT -c yellow,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w shared && npm run build -w client && npm run build -w server",
+    "start": "npm run start -w server",
+    "test": "npm test -w shared"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  }
+}
