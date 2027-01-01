@@ -53,7 +53,7 @@ export interface Player {
   id: string;
   name: string;
   avatarId: string;
-  /** Optional compressed circular selfie data URL (data:image/jpeg;base64,...) */
+  /** Optional avatar image URL served by Express (e.g. /api/rooms/ABCD/avatar/<id>?v=1) */
   avatarImage?: string;
   color: string;
   score: number;

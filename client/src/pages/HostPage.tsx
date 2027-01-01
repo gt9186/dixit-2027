@@ -39,6 +39,8 @@ export const HostPage: React.FC = () => {
   const [musicOn, setMusicOn] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [confirmLobby, setConfirmLobby] = useState(false);
+  const [showManagePlayers, setShowManagePlayers] = useState(false);
+  const [manageError, setManageError] = useState<string | null>(null);
   const [revealStage, setRevealStage] = useState<'CARDS' | 'MAP'>('CARDS');
 
   const prevPlayerCount = useRef(0);
@@ -166,7 +168,26 @@ export const HostPage: React.FC = () => {
 
   const handleKick = (playerId: string) => {
     if (!game) return;
-    getSocket().emit('host:kickPlayer', { roomCode: game.roomCode, playerId });
+    setManageError(null);
+    getSocket().emit(
+      'host:kickPlayer',
+      { roomCode: game.roomCode, playerId },
+      (res: { ok: boolean; error?: string }) => {
+        if (!res?.ok && res?.error) setManageError(res.error);
+      }
+    );
+  };
+
+  const handleAutoPlay = (playerId: string) => {
+    if (!game) return;
+    setManageError(null);
+    getSocket().emit(
+      'host:autoPlayPlayer',
+      { roomCode: game.roomCode, playerId },
+      (res: { ok: boolean; error?: string }) => {
+        if (!res?.ok && res?.error) setManageError(res.error);
+      }
+    );
   };
 
   const handleStartGame = () => {
@@ -239,6 +260,23 @@ export const HostPage: React.FC = () => {
               {game.drawPileCount > 0 ? `${game.drawPileCount} left` : `${totalCards} cards`}
             </span>
           </div>
+
+          {game.phase !== 'LOBBY' && (
+            <button
+              onClick={() => {
+                setManageError(null);
+                setShowManagePlayers(true);
+              }}
+              className="relative px-3.5 py-2 rounded-full bg-white hover:bg-[#FFF4E0] border-2 border-[#E7D8C0] text-sm font-bold text-[#4A3D66] flex items-center gap-1.5 cursor-pointer transition-colors"
+              title="Manage Players / AFK Recovery"
+            >
+              <Users className="w-4 h-4 text-[#20B89E]" />
+              <span className="hidden sm:inline">Players</span>
+              {game.players.some((p) => !p.connected) && (
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+              )}
+            </button>
+          )}
 
           {game.phase !== 'LOBBY' && (
             <button
@@ -859,6 +897,104 @@ export const HostPage: React.FC = () => {
             </div>
             <div className="mt-2 text-sm font-mono font-bold text-[#138C77] break-all">
               {joinUrl}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manage Players / AFK Recovery Modal */}
+      {showManagePlayers && (
+        <div
+          className="fixed inset-0 z-50 bg-[#2B2142]/55 backdrop-blur-sm flex items-center justify-center p-6"
+          onClick={() => setShowManagePlayers(false)}
+        >
+          <div
+            className="bg-white rounded-3xl p-7 max-w-xl w-full relative shadow-2xl border-2 border-[#F5A623]/45 max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => setShowManagePlayers(false)}
+              className="absolute top-4 right-4 w-10 h-10 rounded-full bg-[#FFF4E0] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-5 h-5 text-[#2B2142]" />
+            </button>
+
+            <h3 className="font-[family-name:var(--font-display)] text-2xl font-bold text-[#2B2142]">
+              Manage Players (AFK Recovery)
+            </h3>
+            <p className="mt-1 text-sm text-[#6B5B8A]">
+              If a guest&apos;s phone dies or they step away, tap <strong>Auto-Pick</strong> to keep
+              the round moving or <strong>Remove</strong> them cleanly.
+            </p>
+
+            {manageError && (
+              <div className="mt-3 px-4 py-2.5 rounded-xl bg-rose-100 border border-rose-300 text-rose-700 text-sm font-bold">
+                {manageError}
+              </div>
+            )}
+
+            <div className="mt-5 space-y-3">
+              {game.players.map((p) => {
+                const isST = p.id === game.storytellerId;
+                const isNextST = p.id === game.nextStorytellerId;
+                const needsAction =
+                  (game.phase === 'STORYTELLER_CLUE' && isST) ||
+                  (game.phase === 'DECOY_SUBMISSION' &&
+                    !isST &&
+                    !game.readyPlayerIds.includes(p.id)) ||
+                  (game.phase === 'VOTING' && !isST && !game.readyPlayerIds.includes(p.id)) ||
+                  (game.phase === 'REVEAL_SCORING' && isNextST && !game.gameEndingSoon);
+
+                return (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#FFFBF2] border-2 border-[#EFE4D4]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PlayerAvatar player={p} size="sm" />
+                      <div className="min-w-0">
+                        <div className="font-extrabold text-base text-[#2B2142] truncate">
+                          {p.name}
+                          {isST && (
+                            <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-[#FFF2D6] text-[#C86B11]">
+                              Storyteller
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-bold">
+                          {p.connected ? (
+                            <span className="text-[#169C85]">● Connected</span>
+                          ) : (
+                            <span className="text-rose-600">● Disconnected</span>
+                          )}
+                          {needsAction && (
+                            <span className="ml-2 text-[#E87A24]">· Waiting to act</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {needsAction && (
+                        <button
+                          onClick={() => handleAutoPlay(p.id)}
+                          className="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#F5A623] hover:bg-[#e59514] text-white cursor-pointer shadow-xs"
+                        >
+                          Auto-Pick
+                        </button>
+                      )}
+                      {game.players.length > 3 && (
+                        <button
+                          onClick={() => handleKick(p.id)}
+                          className="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-rose-100 hover:bg-rose-500 text-rose-700 hover:text-white cursor-pointer transition-colors"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

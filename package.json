@@ -12,7 +12,8 @@
     "dev": "concurrently -n SERVER,CLIENT -c yellow,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w shared && npm run build -w client && npm run build -w server",
     "start": "npm run start -w server",
-    "test": "npm test -w shared"
+    "test": "npm test -w shared",
+    "check": "npm test && npm run build"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   addPlayer,
   advanceToNextRound,
+  autoActForStalledPlayer,
   createInitialGameState,
+  getPublicGameState,
   getStoryteller,
+  removePlayerMidGame,
   startGame,
   submitDecoyCard,
   submitDecoyCards,
@@ -186,5 +189,81 @@ describe('Dixit 2027 Game Engine', () => {
     expect(state.roundNumber).toBe(2);
     expect(state.phase).toBe('DECOY_SUBMISSION');
     expect(getStoryteller(state)?.id).toBe('p2');
+  });
+
+  it('unblocks stalled phases via autoActForStalledPlayer across all active phases', () => {
+    const state = createInitialGameState('AFK1', ['test']);
+    addPlayer(state, 'p1', 'Alice');
+    addPlayer(state, 'p2', 'Bob');
+    addPlayer(state, 'p3', 'Carol');
+    addPlayer(state, 'p4', 'Dave');
+
+    startGame(state, makeDeck(60), zeroRng);
+    autoActForStalledPlayer(state, 'p1', zeroRng);
+    expect(state.phase).toBe('DECOY_SUBMISSION');
+
+    autoActForStalledPlayer(state, 'p2', zeroRng);
+    autoActForStalledPlayer(state, 'p3', zeroRng);
+    autoActForStalledPlayer(state, 'p4', zeroRng);
+    expect(state.phase).toBe('VOTING');
+
+    autoActForStalledPlayer(state, 'p2', zeroRng);
+    autoActForStalledPlayer(state, 'p3', zeroRng);
+    autoActForStalledPlayer(state, 'p4', zeroRng);
+    expect(state.phase).toBe('REVEAL_SCORING');
+
+    autoActForStalledPlayer(state, 'p2', zeroRng);
+    expect(state.roundNumber).toBe(2);
+    expect(state.phase).toBe('DECOY_SUBMISSION');
+    expect(getStoryteller(state)?.id).toBe('p2');
+  });
+
+  it('cleanly removes a disconnected player mid-game and advances phase if remaining players are ready', () => {
+    const state = createInitialGameState('KICK', ['test']);
+    addPlayer(state, 'p1', 'Alice');
+    addPlayer(state, 'p2', 'Bob');
+    addPlayer(state, 'p3', 'Carol');
+    addPlayer(state, 'p4', 'Dave');
+    addPlayer(state, 'p5', 'Eve');
+
+    startGame(state, makeDeck(60), zeroRng);
+    submitStorytellerClue(state, 'p1', state.hands['p1'][0].id);
+    submitDecoyCard(state, 'p2', state.hands['p2'][0].id, zeroRng);
+    submitDecoyCard(state, 'p3', state.hands['p3'][0].id, zeroRng);
+    submitDecoyCard(state, 'p4', state.hands['p4'][0].id, zeroRng);
+    // p5 disconnects before submitting decoy -> host removes p5 -> voting begins immediately!
+    removePlayerMidGame(state, 'p5', zeroRng);
+    expect(state.players).toHaveLength(4);
+    expect(state.phase).toBe('VOTING');
+
+    // Remove one more to reach 3 players, then verify removing below 3 throws
+    removePlayerMidGame(state, 'p4', zeroRng);
+    expect(state.players).toHaveLength(3);
+    expect(() => removePlayerMidGame(state, 'p3', zeroRng)).toThrow(/only 3 players/i);
+  });
+
+  it('marks gameEndingSoon when deck + discard is exhausted after scoring', () => {
+    const state = createInitialGameState('EXH1', ['test']);
+    addPlayer(state, 'p1', 'Alice');
+    addPlayer(state, 'p2', 'Bob');
+    addPlayer(state, 'p3', 'Carol');
+    addPlayer(state, 'p4', 'Dave');
+
+    startGame(state, makeDeck(24), zeroRng);
+    submitStorytellerClue(state, 'p1', state.hands['p1'][0].id);
+    submitDecoyCard(state, 'p2', state.hands['p2'][0].id, zeroRng);
+    submitDecoyCard(state, 'p3', state.hands['p3'][0].id, zeroRng);
+    submitDecoyCard(state, 'p4', state.hands['p4'][0].id, zeroRng);
+    state.hands['p4'].pop();
+
+    const stSlot = state.submissions.find((s) => s.ownerId === 'p1')!.slotIndex;
+    submitVote(state, 'p2', [stSlot], zeroRng);
+    submitVote(state, 'p3', [stSlot], zeroRng);
+    submitVote(state, 'p4', [stSlot], zeroRng);
+
+    const pub = getPublicGameState(state);
+    expect(pub.phase).toBe('REVEAL_SCORING');
+    expect(pub.gameEndingSoon).toBe(true);
+    expect(pub.nextStorytellerId).toBeNull();
   });
 });

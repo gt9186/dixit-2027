@@ -49,6 +49,18 @@ app.get('/api/info', (req, res) => {
   res.json(info);
 });
 
+// Serve player selfie avatars over HTTP (keeps Socket.IO game:state broadcasts tiny!)
+app.get('/api/rooms/:code/avatar/:playerId', (req, res) => {
+  const avatar = roomManager.getPlayerAvatar(req.params.code, req.params.playerId);
+  if (!avatar) {
+    res.status(404).end();
+    return;
+  }
+  res.setHeader('Content-Type', avatar.mime);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(avatar.buffer);
+});
+
 if (IS_PROD) {
   app.use(express.static(CLIENT_DIST_DIR));
   app.get('/{*splat}', (_req, res) => {
@@ -121,6 +133,22 @@ io.on('connection', (socket) => {
     ) => {
       try {
         const room = roomManager.kickPlayer(payload.roomCode, payload.playerId);
+        broadcastRoom(room);
+        callback?.({ ok: true });
+      } catch (err) {
+        callback?.({ ok: false, error: (err as Error).message });
+      }
+    }
+  );
+
+  socket.on(
+    'host:autoPlayPlayer',
+    (
+      payload: { roomCode: string; playerId: string },
+      callback?: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      try {
+        const room = roomManager.autoPlayPlayer(payload.roomCode, payload.playerId);
         broadcastRoom(room);
         callback?.({ ok: true });
       } catch (err) {

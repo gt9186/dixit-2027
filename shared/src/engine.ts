@@ -31,6 +31,7 @@ export interface InternalGameState {
   votes: Record<string, number[]>;
   lastRoundSummary: RoundSummary | null;
   winnerIds: string[];
+  deckExhausted: boolean;
 }
 
 export function shuffleArray<T>(items: T[], rng: () => number = Math.random): T[] {
@@ -78,6 +79,7 @@ export function createInitialGameState(
     votes: {},
     lastRoundSummary: null,
     winnerIds: [],
+    deckExhausted: false,
   };
 }
 
@@ -105,7 +107,7 @@ export function addPlayer(
     AVATARS[state.players.length % AVATARS.length];
 
   const safeImage =
-    avatarImage && avatarImage.startsWith('data:image/') && avatarImage.length < 180_000
+    avatarImage && (avatarImage.startsWith('/api/') || avatarImage.startsWith('data:image/')) && avatarImage.length < 180_000
       ? avatarImage
       : undefined;
 
@@ -168,6 +170,7 @@ export function startGame(
   state.votes = {};
   state.lastRoundSummary = null;
   state.winnerIds = [];
+  state.deckExhausted = false;
   state.roundNumber = 1;
   state.storytellerIndex = Math.floor(rng() * state.players.length);
   state.clue = '';
@@ -193,6 +196,7 @@ export function getNextStoryteller(state: InternalGameState): Player | null {
 
 export function hasReachedWinningCondition(state: InternalGameState): boolean {
   if (state.players.length === 0) return false;
+  if (state.deckExhausted) return true;
   const maxScore = Math.max(...state.players.map((p) => p.score));
   return maxScore >= state.settings.targetScore;
 }
@@ -249,7 +253,15 @@ export function submitStorytellerClue(
     }
     state.submissions = [];
     state.votes = {};
-    refillHands(state, rng);
+    if (!refillHands(state, rng)) {
+      const maxScore = Math.max(...state.players.map((p) => p.score));
+      state.winnerIds = state.players
+        .filter((p) => p.score === maxScore)
+        .map((p) => p.id);
+      state.deckExhausted = true;
+      state.phase = 'GAME_OVER';
+      return;
+    }
     state.roundNumber += 1;
     state.storytellerIndex = (state.storytellerIndex + 1) % state.players.length;
     state.phase = 'STORYTELLER_CLUE';
@@ -344,7 +356,8 @@ export function submitDecoyCard(
 export function submitVote(
   state: InternalGameState,
   playerId: string,
-  slotIndices: number[]
+  slotIndices: number[],
+  rng: () => number = Math.random
 ): boolean {
   if (state.phase !== 'VOTING') {
     throw new Error('Not currently in the voting phase.');
@@ -378,13 +391,16 @@ export function submitVote(
   // Check if all non-storytellers have voted
   const nonStorytellerCount = state.players.length - 1;
   if (Object.keys(state.votes).length >= nonStorytellerCount) {
-    scoreCurrentRound(state);
+    scoreCurrentRound(state, rng);
     return true;
   }
   return false;
 }
 
-export function scoreCurrentRound(state: InternalGameState): RoundSummary {
+export function scoreCurrentRound(
+  state: InternalGameState,
+  rng: () => number = Math.random
+): RoundSummary {
   const storyteller = getStoryteller(state);
   if (!storyteller) {
     throw new Error('No active storyteller.');
@@ -487,10 +503,192 @@ export function scoreCurrentRound(state: InternalGameState): RoundSummary {
 
   // Immediately top up hands so the next Storyteller can pick a card during REVEAL_SCORING to auto-start next round!
   if (!hasReachedWinningCondition(state)) {
-    refillHands(state);
+    const ok = refillHands(state, rng);
+    if (!ok) {
+      // Check if discarding current table cards would allow refilling; if not, deck is exhausted
+      const handSize = getHandSizeForPlayerCount(state.players.length);
+      const needed = state.players.reduce(
+        (sum, p) => sum + Math.max(0, handSize - (state.hands[p.id]?.length ?? 0)),
+        0
+      );
+      if (state.drawPile.length + state.discardPile.length + state.submissions.length < needed) {
+        state.deckExhausted = true;
+      }
+    }
   }
 
   return summary;
+}
+
+/**
+ * Host recovery helper: automatically picks a random valid card or vote for a stalled/AFK player
+ * so a dead phone or stepped-away guest never freezes the party.
+ */
+export function autoActForStalledPlayer(
+  state: InternalGameState,
+  playerId: string,
+  rng: () => number = Math.random
+): void {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player) throw new Error('Player not found.');
+
+  if (state.phase === 'STORYTELLER_CLUE') {
+    const st = getStoryteller(state);
+    if (!st || st.id !== playerId) {
+      throw new Error('This player is not the current Storyteller.');
+    }
+    const hand = state.hands[playerId] ?? [];
+    if (hand.length === 0) throw new Error('Player has no cards in hand.');
+    const pick = hand[Math.floor(rng() * hand.length)];
+    submitStorytellerClue(state, playerId, pick.id, '', true, rng);
+    return;
+  }
+
+  if (state.phase === 'DECOY_SUBMISSION') {
+    const required = getDecoysRequired(state.players.length);
+    const already = state.submissions.filter((s) => s.ownerId === playerId).length;
+    const needed = required - already;
+    if (needed <= 0) throw new Error('Player has already submitted decoy card(s).');
+    const hand = state.hands[playerId] ?? [];
+    if (hand.length < needed) throw new Error('Player does not have enough cards.');
+    const shuffled = shuffleArray(hand, rng);
+    const pickedIds = shuffled.slice(0, needed).map((c) => c.id);
+    submitDecoyCards(state, playerId, pickedIds, rng);
+    return;
+  }
+
+  if (state.phase === 'VOTING') {
+    const st = getStoryteller(state);
+    if (st && st.id === playerId) throw new Error('The Storyteller does not vote.');
+    if (state.votes[playerId]) throw new Error('Player has already voted.');
+    const validSlots = state.submissions
+      .filter((s) => s.ownerId !== playerId)
+      .map((s) => s.slotIndex);
+    if (validSlots.length === 0) throw new Error('No valid cards to vote for.');
+    const chosenSlot = validSlots[Math.floor(rng() * validSlots.length)];
+    submitVote(state, playerId, [chosenSlot], rng);
+    return;
+  }
+
+  if (state.phase === 'REVEAL_SCORING') {
+    const nextSt = getNextStoryteller(state);
+    if (!nextSt || nextSt.id !== playerId) {
+      throw new Error('Only the next Storyteller can auto-start the next round.');
+    }
+    const hand = state.hands[playerId] ?? [];
+    if (hand.length === 0) throw new Error('Player has no cards in hand.');
+    const pick = hand[Math.floor(rng() * hand.length)];
+    submitStorytellerClue(state, playerId, pick.id, '', true, rng);
+    return;
+  }
+
+  throw new Error('Cannot auto-play in this phase.');
+}
+
+/**
+ * Host recovery helper: cleanly removes a disconnected or departing player mid-game
+ * (when more than 3 players remain) and advances the current phase if everyone else is ready.
+ */
+export function removePlayerMidGame(
+  state: InternalGameState,
+  playerId: string,
+  rng: () => number = Math.random
+): void {
+  if (state.phase === 'LOBBY') {
+    removePlayer(state, playerId);
+    return;
+  }
+  if (state.players.length <= 3) {
+    throw new Error(
+      'Cannot remove a player with only 3 players left. Use Auto-Pick or return to Lobby.'
+    );
+  }
+  const idx = state.players.findIndex((p) => p.id === playerId);
+  if (idx === -1) throw new Error('Player not found.');
+
+  const currentSt = getStoryteller(state);
+  const wasStoryteller = currentSt?.id === playerId;
+
+  // Discard their hand
+  const hand = state.hands[playerId] ?? [];
+  state.discardPile.push(...hand);
+  delete state.hands[playerId];
+
+  // Remove player & preserve storytellerIndex cleanly
+  state.players.splice(idx, 1);
+  if (idx < state.storytellerIndex) {
+    state.storytellerIndex -= 1;
+  }
+  state.storytellerIndex = state.storytellerIndex % state.players.length;
+
+  // Remove their votes
+  delete state.votes[playerId];
+
+  if (state.phase === 'STORYTELLER_CLUE') {
+    // Next player in order is now automatically the Storyteller
+    return;
+  }
+
+  if (state.phase === 'DECOY_SUBMISSION') {
+    if (wasStoryteller) {
+      // Return everyone's submitted cards back to their hands and restart clue phase with new Storyteller
+      for (const sub of state.submissions) {
+        if (sub.ownerId !== playerId && state.hands[sub.ownerId]) {
+          state.hands[sub.ownerId].push(sub.card);
+        } else {
+          state.discardPile.push(sub.card);
+        }
+      }
+      state.submissions = [];
+      state.clue = '';
+      state.phase = 'STORYTELLER_CLUE';
+      return;
+    }
+
+    // Discard any decoys the removed player had submitted
+    const removedSubs = state.submissions.filter((s) => s.ownerId === playerId);
+    state.discardPile.push(...removedSubs.map((s) => s.card));
+    state.submissions = state.submissions.filter((s) => s.ownerId !== playerId);
+
+    // Check if all remaining non-storytellers are now done
+    const required = getDecoysRequired(state.players.length);
+    const activeSt = getStoryteller(state);
+    const allReady = state.players.every((p) => {
+      if (activeSt && p.id === activeSt.id) return true;
+      return state.submissions.filter((s) => s.ownerId === p.id).length >= required;
+    });
+    if (allReady) {
+      const shuffled = shuffleArray(shuffleArray(state.submissions, rng), rng);
+      state.submissions = shuffled.map((sub, i) => ({ ...sub, slotIndex: i }));
+      state.phase = 'VOTING';
+    }
+    return;
+  }
+
+  if (state.phase === 'VOTING') {
+    if (wasStoryteller) {
+      // Return cards and restart round cleanly
+      for (const sub of state.submissions) {
+        if (sub.ownerId !== playerId && state.hands[sub.ownerId]) {
+          state.hands[sub.ownerId].push(sub.card);
+        } else {
+          state.discardPile.push(sub.card);
+        }
+      }
+      state.submissions = [];
+      state.votes = {};
+      state.clue = '';
+      state.phase = 'STORYTELLER_CLUE';
+      return;
+    }
+
+    // Check if all remaining non-storytellers have already voted
+    const activeSt = getStoryteller(state);
+    const remainingNonSt = state.players.filter((p) => !activeSt || p.id !== activeSt.id);
+    if (remainingNonSt.every((p) => Boolean(state.votes[p.id]))) {
+      scoreCurrentRound(state, rng);
+    }
+  }
 }
 
 export function advanceToNextRound(
@@ -546,6 +744,7 @@ export function resetToLobby(state: InternalGameState): void {
   state.votes = {};
   state.lastRoundSummary = null;
   state.winnerIds = [];
+  state.deckExhausted = false;
   for (const p of state.players) {
     p.score = 0;
   }

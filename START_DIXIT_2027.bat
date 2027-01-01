@@ -35,7 +35,11 @@ if not exist "server\dist\index.js" (
 echo.
 echo Starting Dixit 2027 server...
 echo If Windows Firewall asks for permission, click "Allow access" on Private networks!
+echo Waiting for server to boot before opening browser...
 echo.
-start "" "http://localhost:3001/host"
+
+:: Wait in background until http://localhost:3001/api/info responds 200 OK, then open TV Host screen
+start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for ($i=0; $i -lt 30; $i++) { try { $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:3001/api/info' -TimeoutSec 1; if ($r.StatusCode -eq 200) { Start-Process 'http://localhost:3001/host'; break } } catch { Start-Sleep -Milliseconds 500 } }"
+
 call npm start
 pause
